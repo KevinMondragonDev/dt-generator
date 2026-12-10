@@ -6,11 +6,34 @@ Todas las operaciones son puras (mutan el DT en memoria) y validan sus entradas.
 """
 from dataclasses import asdict, dataclass
 
-from .modelos import (Componente, Decision, DefinicionDecision, DisenoTecnico, EstadoDT, Pregunta, Regla,
+from .modelos import (Alerta, Componente, Decision, DefinicionDecision, DisenoTecnico, EstadoDT, Pregunta, Regla,
                       Requerimiento)
+from .infraestructura import ErrorInfraestructura, planificar
 from .servicios import MotorReglas, diagrama_mermaid, matriz_trazabilidad, no_cubiertos
 
 CONTROLES_BASE = ("estrategia_deploy", "ambientes", "rto", "rpo", "plataforma_base")
+
+
+def editar_infraestructura(dt: DisenoTecnico, infra_cfg: dict, bloque: str | None = None,
+                           region: str | None = None, region_dr: str | None = None) -> None:
+    """El arquitecto fija el bloque del IPAM y las regiones; el plan se recalcula y se valida."""
+    _editable(dt)
+    fijados = dict(dt.infraestructura.get("parametros_fijados", {}))
+    for clave, valor in (("bloque", bloque), ("region", region), ("region_dr", region_dr)):
+        if valor is not None:
+            if valor.strip():
+                fijados[clave] = valor.strip()
+            else:
+                fijados.pop(clave, None)
+    try:
+        plan = planificar(dt, infra_cfg, fijados)
+    except ErrorInfraestructura as e:
+        raise ErrorRevision(str(e)) from None
+    dt.infraestructura = plan
+    if bloque:
+        for a in dt.alertas:
+            if a.tipo == "infraestructura" and not a.resuelta:
+                a.resuelta, a.nota = True, f"Bloque {plan['parametros']['bloque']} fijado por arquitectura (IPAM)"
 
 
 class ErrorRevision(ValueError):
@@ -31,6 +54,8 @@ def evaluar_puertas(dt: DisenoTecnico) -> list[Puerta]:
     decisiones = [d.clave for d in dt.decisiones if not d.revisada]
     preguntas = [p for p in dt.preguntas if p.estado == "abierta"]
     faltantes = [c for c in CONTROLES_BASE if c not in dt.reglas.valores]
+    if not dt.infraestructura.get("ambientes"):
+        faltantes.append("infraestructura")
     seguridad = dt.reglas.lista("seguridad")
     return [
         Puerta("requerimientos", "Hay requerimientos verificados", bool(dt.requerimientos),
@@ -54,10 +79,25 @@ def puede_aprobar(dt: DisenoTecnico) -> bool:
     return all(p.ok for p in evaluar_puertas(dt))
 
 
-def recalcular(dt: DisenoTecnico, reglas: list[Regla]) -> None:
-    """Recalcula todo lo derivado (sin IA): reglas, trazabilidad y diagrama."""
+def recalcular(dt: DisenoTecnico, reglas: list[Regla], infra_cfg: dict | None = None) -> None:
+    """Recalcula todo lo derivado (sin IA): reglas, infraestructura, trazabilidad y diagrama."""
     hechos = {**asdict(dt.contexto), **{d.clave: d.opcion for d in dt.decisiones}}
     dt.reglas = MotorReglas(reglas).evaluar(hechos)
+    if infra_cfg:
+        fijados = dict(dt.infraestructura.get("parametros_fijados", {}))
+        proveedor = next((d.opcion for d in dt.decisiones if d.clave == "proveedor_nube"), None)
+        if dt.infraestructura.get("proveedor") not in (None, proveedor):  # las regiones son propias de cada nube
+            fijados.pop("region", None)
+            fijados.pop("region_dr", None)
+        dt.infraestructura = {**dt.infraestructura, "parametros_fijados": fijados}
+        try:
+            dt.infraestructura = planificar(dt, infra_cfg, fijados)
+        except ErrorInfraestructura:  # p. ej. el bloque fijado ya no alcanza para los ambientes nuevos
+            dt.infraestructura = planificar(dt, infra_cfg, {k: v for k, v in
+                                                            dt.infraestructura.get("parametros_fijados", {}).items()
+                                                            if k != "bloque"})
+            dt.alertas.append(Alerta("infraestructura", "alta", "El bloque de red fijado no alcanza para los "
+                                     "ambientes actuales: se propuso otro; fija uno nuevo desde el IPAM"))
     dt.trazabilidad = matriz_trazabilidad(dt.requerimientos, dt.componentes)
     dt.sin_cubrir = no_cubiertos(dt.requerimientos, dt.componentes)
     dt.diagrama = diagrama_mermaid(dt.alcance, dt.componentes)

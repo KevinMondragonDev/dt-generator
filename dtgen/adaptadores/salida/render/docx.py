@@ -6,7 +6,9 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Inches, Pt, RGBColor
 
 from dtgen.dominio.modelos import DisenoTecnico
-from dtgen.dominio.diagramas import diagrama_componentes, diagrama_contexto, diagrama_despliegue
+from dtgen.dominio import infraestructura as I
+from dtgen.dominio.diagramas import (diagrama_componentes, diagrama_contexto, diagrama_despliegue,
+                                     diagrama_infraestructura)
 from dtgen.dominio.revision import datos_aprobacion, evaluar_puertas
 
 from .diagramas import RenderDiagramas
@@ -23,6 +25,11 @@ _ANCHOS = {
     ("Pregunta", "Estado", "Respuesta"): [3.4, 0.9, 2.2], ("Puerta", "Resultado", "Detalle"): [2.4, 0.8, 3.3],
     ("Severidad", "Tipo", "Detalle", "Resolución"): [0.8, 1.0, 2.6, 2.1],
     ("Versión", "Fecha", "Autor", "Acción"): [0.7, 1.5, 1.4, 2.9],
+    ("Ambiente", "Nivel", "CIDR por zona"): [0.9, 1.5, 4.1],
+    ("Capacidad", "Servicio", "Motivo"): [1.6, 2.4, 2.5],
+    ("Ambiente", "Cómputo", "Base de datos", "Respaldo"): [0.8, 2.2, 2.0, 1.5],
+    ("Origen", "Destino", "Puerto", "Motivo"): [1.5, 2.0, 1.0, 2.0],
+    ("Sistema", "Vía", "Seguridad"): [1.5, 2.5, 2.5],
 }
 
 
@@ -115,6 +122,7 @@ class ExportadorDocx:
         self._diagrama(doc, diagrama_despliegue(dt))
         for i in dt.reglas.listas.get("deploy", []):
             doc.add_paragraph(i.valor, style="List Bullet")
+        self._infraestructura(doc, dt)
 
         doc.add_heading("11. Observabilidad y continuidad", 1)
         self._viñeta(doc, "RTO / RPO: ", f"{dt.reglas.valor('rto', '—')} / {dt.reglas.valor('rpo', '—')}")
@@ -143,6 +151,29 @@ class ExportadorDocx:
         doc.save(buf)
         return buf.getvalue()
 
+    def _infraestructura(self, doc, dt: DisenoTecnico):
+        if not dt.infraestructura.get("ambientes"):
+            return
+        doc.add_heading("10.1 Infraestructura, red y workspaces", 2)
+        doc.add_paragraph("Uso de cada nivel de subred: " + "; ".join(f"{I.NIVELES[k]}: {v.lower()}" for k, v in I.USOS.items()) + ".")
+        for k, v in I.resumen(dt.infraestructura):
+            self._viñeta(doc, f"{k}: ", v)
+        infra = diagrama_infraestructura(dt)
+        if infra:
+            self._diagrama(doc, infra)
+        t = I.tablas(dt.infraestructura)
+        for clave, titulo in (("landing_zone", "Cuentas, suscripciones o proyectos y workspaces por ambiente"),
+                              ("subredes_por_nivel", "Subredes por ambiente y nivel (una por zona)"),
+                              ("servicios", "Servicios administrados"),
+                              ("dimensionamiento", "Dimensionamiento inicial (validar con pruebas de carga)"),
+                              ("flujos", "Reglas de red (todo lo no listado se deniega)"),
+                              ("conectividad", "Conectividad con sistemas externos")):
+            encabezados, filas = t[clave]
+            if filas:
+                doc.add_heading(titulo, 3)
+                anchos = [0.75, 2.05, 1.55, 1.4, 1.05, 0.55] if clave == "landing_zone" else None
+                self._tabla(doc, encabezados, filas, anchos)
+
     @staticmethod
     def _viñeta(doc, etiqueta: str, texto: str):
         p = doc.add_paragraph(style="List Bullet")
@@ -162,6 +193,8 @@ class ExportadorDocx:
                 celda.text = str(texto)
         if anchos:  # columnas proporcionales al contenido (Word reparte en partes iguales por defecto)
             t.autofit = False
+            for col, w in zip(t.columns, anchos):  # rejilla de la tabla (LibreOffice y Google Docs la usan)
+                col.width = Inches(w)
             for fila in t.rows:
                 for celda, w in zip(fila.cells, anchos):
                     celda.width = Inches(w)

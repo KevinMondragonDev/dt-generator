@@ -45,6 +45,9 @@ class DefinicionDecision:
     clave: str
     pregunta: str
     opciones: dict[str, str]
+    politica: bool = False                 # True: no la decide la IA (estándar corporativo o el documento)
+    por_defecto: str | None = None
+    senales: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -130,6 +133,7 @@ class DisenoTecnico:
     estado: str = EstadoDT.EN_REVISION.value
     version: int = 1
     historial: list[dict] = field(default_factory=list)       # {version, fecha, autor, accion}
+    infraestructura: dict = field(default_factory=dict)       # plan de infraestructura (ver dominio/infraestructura.py)
 
     def a_dict(self) -> dict:
         return asdict(self)
@@ -152,7 +156,8 @@ class DisenoTecnico:
             diagrama=d["diagrama"], preguntas=preguntas, traza_llm=list(d.get("traza_llm", [])),
             alertas=[Alerta(**a) for a in d.get("alertas", [])], por_confirmar=list(d.get("por_confirmar", [])),
             confianza=d.get("confianza", 100), estado=d.get("estado", EstadoDT.EN_REVISION.value),
-            version=d.get("version", 1), historial=list(d.get("historial", [])))
+            version=d.get("version", 1), historial=list(d.get("historial", [])),
+            infraestructura=dict(d.get("infraestructura", {})))
 
 
 class EstadoTrabajo(str, Enum):

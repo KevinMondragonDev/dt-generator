@@ -1,0 +1,228 @@
+# Plan de infraestructura por proveedor (nube o centro de datos enterprise).
+# EJEMPLO: ajusta prefijos, regiones, rangos de red (tu IPAM) y servicios homologados por tu organización.
+# Todo lo que sale en la sección "Infraestructura" del DT se calcula a partir de este archivo, sin IA.
+
+organizacion:
+  prefijo: corp                 # prefijo corporativo de nombres (cuentas, suscripciones, proyectos, buckets)
+  propietario: Por definir      # etiqueta "propietario" por defecto
+  centro_costo: Por definir
+
+red:
+  # Supernet reservada para nuevas soluciones. Cada solución recibe un bloque (por defecto derivado de su
+  # nombre) y cada ambiente un sub-bloque sin solaparse. SIEMPRE confirma el bloque en el IPAM corporativo.
+  supernet: 10.64.0.0/12
+  prefijo_ambiente: 19          # /19 por ambiente (8 192 direcciones)
+  subredes:                     # tamaño por nivel (una subred por zona)
+    aplicacion: 22              # nodos y pods de Kubernetes / instancias de aplicación
+    publica: 24                 # balanceadores y puntos de entrada (solo si se expone a internet)
+    datos: 24                   # bases de datos, caché y mensajería (sin ruta a internet)
+    endpoints: 26               # endpoints privados a servicios administrados
+  zonas_produccion: {alta: 3, media: 2, baja: 1}   # zonas de disponibilidad en producción según criticidad
+  ambientes_como_produccion: [uat, preprod, stg]   # ambientes que replican la topología de producción
+
+# Integraciones que viajan por enlace privado (no por internet): si el nombre del sistema contiene alguna
+conectividad_privada: [core, mainframe, as400, sap, erp, legado, bancario, interno, corporativo, on-premise]
+
+# Requerimientos que implican almacenamiento de objetos (archivos, documentos, imágenes)
+objetos: [documento, foto, imagen, archivo, comprobante, adjunto, pdf, identificación]
+
+proveedores:
+  aws:
+    nombre: Amazon Web Services
+    region: us-east-1
+    region_dr: us-west-2
+    red: VPC
+    zona: "{region}{letra}"                # us-east-1a, us-east-1b...
+    firewall: Security Groups + Network ACLs
+    landing_zone:
+      herramienta: AWS Control Tower + AWS Organizations
+      unidad: Cuenta AWS
+      agrupacion: Unidad organizativa (OU)
+      agrupacion_prod: Workloads/Prod
+      agrupacion_no_prod: Workloads/NonProd
+      nombre_unidad: "{prefijo}-{solucion}-{ambiente}"
+    servicios:
+      kubernetes: Amazon EKS
+      paas: Amazon ECS on Fargate
+      funciones: AWS Lambda
+      postgresql: Amazon RDS for PostgreSQL
+      mongodb: Amazon DocumentDB
+      mensajeria: Amazon SQS + Amazon SNS
+      cache: Amazon ElastiCache for Redis
+      secretos: AWS Secrets Manager + AWS KMS
+      waf: AWS WAF + Amazon CloudFront
+      api_gateway: Amazon API Gateway
+      balanceador: Application Load Balancer
+      dns: Amazon Route 53
+      registro: Amazon ECR
+      logs: Amazon CloudWatch Logs
+      metricas: Amazon CloudWatch + Amazon Managed Prometheus
+      trazas: AWS X-Ray (OpenTelemetry)
+      identidad_clientes: Amazon Cognito
+      identidad_corporativa: IAM Identity Center federado con el IdP corporativo
+      objetos: Amazon S3
+      nat: NAT Gateway
+      endpoints: VPC Endpoints (AWS PrivateLink)
+      enlace_privado: AWS Direct Connect (respaldo Site-to-Site VPN)
+      backup: AWS Backup
+    alta_disponibilidad_bd: Multi-AZ con failover automático
+    iac:
+      backend: |
+        terraform {
+          backend "s3" {
+            bucket         = "$prefijo-tfstate"
+            key            = "$solucion/$ambiente/terraform.tfstate"
+            region         = "$region"
+            dynamodb_table = "$prefijo-tf-lock"
+            encrypt        = true
+          }
+        }
+
+  azure:
+    nombre: Microsoft Azure
+    region: eastus2
+    region_dr: centralus
+    red: Virtual Network (VNet)
+    zona: "{region} zona {numero}"
+    firewall: Network Security Groups + Azure Firewall
+    landing_zone:
+      herramienta: Azure Landing Zones (Cloud Adoption Framework)
+      unidad: Suscripción
+      agrupacion: Grupo de administración
+      agrupacion_prod: Landing Zones/Corp-Prod
+      agrupacion_no_prod: Landing Zones/Corp-NonProd
+      nombre_unidad: "sub-{prefijo}-{solucion}-{ambiente}"
+    servicios:
+      kubernetes: Azure Kubernetes Service (AKS)
+      paas: Azure Container Apps
+      funciones: Azure Functions
+      postgresql: Azure Database for PostgreSQL – Flexible Server
+      mongodb: Azure Cosmos DB for MongoDB
+      mensajeria: Azure Service Bus
+      cache: Azure Cache for Redis
+      secretos: Azure Key Vault
+      waf: Azure Front Door + WAF
+      api_gateway: Azure API Management
+      balanceador: Application Gateway
+      dns: Azure DNS (zonas privadas)
+      registro: Azure Container Registry
+      logs: Log Analytics
+      metricas: Azure Monitor + Managed Prometheus
+      trazas: Application Insights (OpenTelemetry)
+      identidad_clientes: Microsoft Entra External ID
+      identidad_corporativa: Microsoft Entra ID
+      objetos: Azure Blob Storage
+      nat: NAT Gateway
+      endpoints: Private Endpoints (Private Link)
+      enlace_privado: ExpressRoute (respaldo VPN Gateway)
+      backup: Azure Backup
+    alta_disponibilidad_bd: HA con redundancia de zona
+    iac:
+      backend: |
+        terraform {
+          backend "azurerm" {
+            resource_group_name  = "rg-$prefijo-tfstate"
+            storage_account_name = "${prefijo}tfstate"
+            container_name       = "tfstate"
+            key                  = "$solucion/$ambiente/terraform.tfstate"
+          }
+        }
+
+  gcp:
+    nombre: Google Cloud
+    region: us-east1
+    region_dr: us-central1
+    red: VPC (subredes regionales)
+    zona: "{region}-{letra}"
+    firewall: Reglas de firewall VPC + Cloud Armor
+    landing_zone:
+      herramienta: Resource Manager (organización y carpetas)
+      unidad: Proyecto
+      agrupacion: Carpeta
+      agrupacion_prod: Workloads/Prod
+      agrupacion_no_prod: Workloads/NonProd
+      nombre_unidad: "{prefijo}-{solucion}-{ambiente}"
+    servicios:
+      kubernetes: Google Kubernetes Engine (GKE)
+      paas: Cloud Run
+      funciones: Cloud Run functions
+      postgresql: Cloud SQL for PostgreSQL
+      mongodb: Firestore (compatibilidad MongoDB)
+      mensajeria: Pub/Sub
+      cache: Memorystore for Redis
+      secretos: Secret Manager + Cloud KMS
+      waf: Cloud Armor + Cloud CDN
+      api_gateway: Apigee
+      balanceador: Cloud Load Balancing (HTTPS externo)
+      dns: Cloud DNS
+      registro: Artifact Registry
+      logs: Cloud Logging
+      metricas: Cloud Monitoring + Managed Service for Prometheus
+      trazas: Cloud Trace (OpenTelemetry)
+      identidad_clientes: Identity Platform
+      identidad_corporativa: Cloud Identity / Workforce Identity Federation
+      objetos: Cloud Storage
+      nat: Cloud NAT
+      endpoints: Private Service Connect
+      enlace_privado: Cloud Interconnect (respaldo HA VPN)
+      backup: Backup and DR
+    alta_disponibilidad_bd: Alta disponibilidad regional
+    iac:
+      backend: |
+        terraform {
+          backend "gcs" {
+            bucket = "$prefijo-tfstate"
+            prefix = "$solucion/$ambiente"
+          }
+        }
+
+  on_premise:
+    nombre: Centro de datos enterprise (OpenShift sobre VMware)
+    region: DC principal
+    region_dr: DC alterno
+    red: Segmento de red / VLAN
+    zona: "{region} · dominio de falla {numero}"
+    firewall: Firewall perimetral + NetworkPolicies de OpenShift
+    landing_zone:
+      herramienta: Clústeres Red Hat OpenShift por ambiente
+      unidad: Proyecto (namespace) OpenShift
+      agrupacion: Clúster
+      agrupacion_prod: ocp-prod
+      agrupacion_no_prod: ocp-noprod
+      nombre_unidad: "{prefijo}-{solucion}-{ambiente}"
+    servicios:
+      kubernetes: Red Hat OpenShift
+      paas: Red Hat OpenShift (Deployments)
+      funciones: OpenShift Serverless (Knative)
+      postgresql: PostgreSQL con operador (Crunchy / CloudNativePG)
+      mongodb: MongoDB Enterprise (operador)
+      mensajeria: Red Hat AMQ Streams (Kafka)
+      cache: Redis Enterprise
+      secretos: HashiCorp Vault
+      waf: WAF corporativo (F5 Advanced WAF)
+      api_gateway: Red Hat 3scale API Management
+      balanceador: F5 BIG-IP + OpenShift Routes
+      dns: DNS corporativo (Infoblox)
+      registro: Red Hat Quay
+      logs: OpenShift Logging (Loki) → SIEM corporativo
+      metricas: Prometheus + Grafana
+      trazas: Tempo / Jaeger (OpenTelemetry)
+      identidad_clientes: Red Hat build of Keycloak
+      identidad_corporativa: Keycloak federado con Active Directory
+      objetos: OpenShift Data Foundation (S3) / MinIO
+      nat: Proxy de salida corporativo
+      endpoints: No aplica (servicios en la red interna)
+      enlace_privado: Red corporativa (MPLS / SD-WAN)
+      backup: Veeam / OADP
+    alta_disponibilidad_bd: Clúster con réplica síncrona (Patroni)
+    iac:
+      backend: |
+        terraform {
+          backend "remote" {
+            hostname     = "terraform.$prefijo.local"
+            organization = "$prefijo"
+            workspaces {
+              name = "$workspace"
+            }
+          }
+        }

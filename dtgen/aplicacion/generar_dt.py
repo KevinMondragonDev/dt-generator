@@ -15,7 +15,8 @@ from datetime import date
 from typing import Callable
 
 from dtgen.dominio.modelos import Alcance, Componente, Contexto, Decision, DisenoTecnico, Pregunta, Requerimiento
-from dtgen.dominio.servicios import (MotorReglas, consolidar_requerimientos, diagrama_mermaid,
+from dtgen.dominio.infraestructura import planificar as planificar_infraestructura
+from dtgen.dominio.servicios import (decidir_por_politica, MotorReglas, consolidar_requerimientos, diagrama_mermaid,
                                      matriz_trazabilidad, no_cubiertos)
 from dtgen.dominio.texto import fragmentar, unicos
 from dtgen.dominio.verificacion import (Alerta, cifras_no_respaldadas, cita_respaldada, corregir_contexto,
@@ -87,7 +88,7 @@ class GenerarDisenoTecnico:
         alertas += correcciones
 
         progreso("3/6 Tomando decisiones de arquitectura")
-        decisiones = self._decidir(llm, reqs, ctx, alertas)
+        decisiones = self._decidir(llm, reqs, ctx, alertas, documento)
 
         hechos = {**asdict(ctx), **{d.clave: d.opcion for d in decisiones}}
         reglas = MotorReglas(self.conocimiento.reglas()).evaluar(hechos)
@@ -120,7 +121,18 @@ class GenerarDisenoTecnico:
             sin_cubrir=sin_cubrir, diagrama=diagrama_mermaid(alcance, comps),
             preguntas=[Pregunta(p) for p in preguntas], traza_llm=llm.traza, alertas=alertas,
             por_confirmar=por_confirmar, confianza=indice_confianza(alertas))
+        self._infraestructura(dt)
         return Ejecucion(dt, llm.auditoria)
+
+    def _infraestructura(self, dt: DisenoTecnico) -> None:
+        """Plan de infraestructura determinista (sin IA) y alerta para confirmar la red en el IPAM."""
+        cfg = self.conocimiento.infraestructura() if hasattr(self.conocimiento, "infraestructura") else {}
+        dt.infraestructura = planificar_infraestructura(dt, cfg)
+        if dt.infraestructura:
+            dt.alertas.append(Alerta(
+                "infraestructura", "media",
+                f"Bloque de red propuesto {dt.infraestructura['parametros']['bloque']} (derivado del nombre): "
+                "confírmalo o cámbialo por el asignado en el IPAM corporativo para evitar solapamientos"))
 
     # ---------- pasos ----------
     def _extraer(self, llm, documento: str, alertas: list[Alerta]):
@@ -174,10 +186,15 @@ class GenerarDisenoTecnico:
                         E.ContextoDTO)
         return Contexto(**r.model_dump())
 
-    def _decidir(self, llm, reqs, ctx: Contexto, alertas: list[Alerta]) -> list[Decision]:
+    def _decidir(self, llm, reqs, ctx: Contexto, alertas: list[Alerta], documento: str = "") -> list[Decision]:
         validos = {r.id for r in reqs}
         decisiones = []
         for d in self.conocimiento.catalogo():
+            if d.politica:  # p. ej. proveedor de nube: estándar corporativo o lo que diga el documento, no la IA
+                decision, alerta = decidir_por_politica(d, documento)
+                decisiones.append(decision)
+                alertas += [alerta] if alerta else []
+                continue
             opciones = "\n".join(f"- {k}: {v}" for k, v in d.opciones.items())
             estandares = "\n---\n".join(self.recuperador.buscar(f"{d.pregunta}\n{opciones}", self.config.rag_top_k))
             r = llm.generar(

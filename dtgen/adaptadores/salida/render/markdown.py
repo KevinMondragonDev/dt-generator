@@ -4,7 +4,8 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from dtgen.dominio.modelos import DisenoTecnico
-from dtgen.dominio.diagramas import diagrama_contexto, diagrama_despliegue
+from dtgen.dominio import infraestructura as I
+from dtgen.dominio.diagramas import diagrama_contexto, diagrama_despliegue, diagrama_infraestructura
 from dtgen.dominio.revision import evaluar_puertas
 
 PLANTILLAS = Path(__file__).parent / "plantillas"
@@ -20,6 +21,10 @@ def datos_plantilla(dt: DisenoTecnico) -> dict:
     datos["puertas"] = [vars(p) for p in evaluar_puertas(dt)]
     datos["diagrama_contexto"] = diagrama_contexto(dt).a_mermaid()
     datos["diagrama_despliegue"] = diagrama_despliegue(dt).a_mermaid()
+    infra = diagrama_infraestructura(dt)
+    datos["diagrama_infraestructura"] = infra.a_mermaid() if infra else ""
+    datos["infra_resumen"] = I.resumen(dt.infraestructura)
+    datos["infra_tablas"] = I.tablas(dt.infraestructura)
     return datos
 
 

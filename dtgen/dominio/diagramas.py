@@ -22,6 +22,7 @@ class Nodo:
     columna: int
     forma: str = "servicio"
     detalle: str = ""
+    sub: str = ""          # segunda línea visible (p. ej. el CIDR de la subred)
 
 
 @dataclass
@@ -39,6 +40,8 @@ class Diagrama:
     columnas: list[str]
     nodos: list[Nodo] = field(default_factory=list)
     aristas: list[Arista] = field(default_factory=list)
+    ancho_nodo: float = 170
+    alto_nodo: float = 50
 
     def nodo(self, id_: str) -> Nodo | None:
         return next((n for n in self.nodos if n.id == id_), None)
@@ -51,7 +54,7 @@ class Diagrama:
     def a_mermaid(self) -> str:
         lineas = ["flowchart LR"]
         for n in self.nodos:
-            texto = n.etiqueta.replace('"', "'")
+            texto = n.etiqueta.replace('"', "'") + (f"<br/>{n.sub}" if n.sub else "")
             lineas.append(f"  {n.id}" + _MERMAID.get(n.forma, '["{}"]').format(texto))
         for a in self.aristas:
             flecha = "-.->" if a.punteada else "-->"
@@ -143,8 +146,61 @@ def diagrama_despliegue(dt: DisenoTecnico) -> Diagrama:
     return d
 
 
+# ---------- 4. Infraestructura y red (producción) ----------
+def diagrama_infraestructura(dt: DisenoTecnico) -> Diagrama | None:
+    plan = dt.infraestructura
+    prod = next((a for a in plan.get("ambientes", []) if a["produccion"]), None)
+    if not prod:
+        return None
+    serv = {s["clave"]: s["servicio"] for s in plan["servicios"]}
+    zonas = len(prod["zonas"])
+    red = {n: [s["cidr"] for s in prod["subredes"] if s["nivel"] == n] for n in ("publica", "aplicacion", "datos")}
+    sub = lambda n: (f"{red[n][0]}" + (f" ×{zonas} zonas" if zonas > 1 else "")) if red.get(n) else ""  # noqa: E731
+    d = Diagrama("infraestructura", f"Red de producción · {plan['proveedor_nombre']} · {prod['region']} · "
+                 f"{plan['red_nombre']} {prod['cidr']}",
+                 ["Entrada", "Subred pública", "Subred de aplicación", "Subred de datos", "Servicios privados",
+                  "Salida", "Sistemas externos"], ancho_nodo=200, alto_nodo=62)
+    internet = dt.contexto.exposicion == "internet"
+    d.nodos.append(Nodo("usuarios", "Usuarios (internet)" if internet else "Red corporativa", 0, "actor"))
+    computo = next((serv[k] for k in ("kubernetes", "paas", "funciones") if k in serv), "Cómputo")
+    d.nodos.append(Nodo("computo", computo, 2, "servicio", sub=sub("aplicacion")))
+    if internet:
+        if "waf" in serv:
+            d.nodos.append(Nodo("waf", serv["waf"], 1, "integracion", sub="borde global"))
+        d.nodos.append(Nodo("lb", serv.get("balanceador", "Balanceador"), 1, "integracion", sub=sub("publica")))
+        if "waf" in serv:
+            d.conectar("usuarios", "waf", etiqueta="443")
+            d.conectar("waf", "lb", etiqueta="443")
+        else:
+            d.conectar("usuarios", "lb", etiqueta="443")
+        d.conectar("lb", "computo", etiqueta="443")
+    else:
+        d.conectar("usuarios", "computo", etiqueta="443")
+    for clave, puerto in (("postgresql", "5432"), ("mongodb", "27017"), ("cache", "6379")):
+        if clave in serv:
+            d.nodos.append(Nodo(clave, serv[clave], 3, "datos", sub=sub("datos")))
+            d.conectar("computo", clave, etiqueta=puerto)
+    for clave in ("secretos", "mensajeria", "objetos"):
+        if clave in serv:
+            d.nodos.append(Nodo(clave, serv[clave], 4, "herramienta", sub="endpoint privado"))
+            d.conectar("computo", clave, punteada=True)
+    for i, c in enumerate(plan.get("conectividad", [])):
+        privado = "internet" not in c["via"].lower()
+        salida = "enlace" if privado else "nat"
+        if not d.nodo(salida):
+            d.nodos.append(Nodo(salida, serv.get("enlace_privado" if privado else "nat", c["via"]), 5,
+                                "integracion" if privado else "herramienta",
+                                sub="red privada" if privado else "lista blanca"))
+            d.conectar("computo", salida)
+        d.nodos.append(Nodo(nid(f"ext_{i}_{c['sistema']}"), c["sistema"], 6, "externo"))
+        d.conectar(salida, nid(f"ext_{i}_{c['sistema']}"), punteada=True, etiqueta="mTLS" if privado else "")
+    return d
+
+
 def diagramas_del_dt(dt: DisenoTecnico) -> list[Diagrama]:
-    return [diagrama_contexto(dt), diagrama_componentes(dt.alcance, dt.componentes), diagrama_despliegue(dt)]
+    base = [diagrama_contexto(dt), diagrama_componentes(dt.alcance, dt.componentes), diagrama_despliegue(dt)]
+    infra = diagrama_infraestructura(dt)
+    return base + ([infra] if infra else [])
 
 
 # ---------- Distribución (layout) independiente del formato de salida ----------
@@ -164,9 +220,10 @@ class Lienzo:
     encabezados: list[tuple[str, float]]  # (texto, x)
 
 
-def distribuir(d: Diagrama, w: float = 170, h: float = 50, gx: float = 64, gy: float = 24,
+def distribuir(d: Diagrama, w: float | None = None, h: float | None = None, gx: float = 64, gy: float = 24,
                margen: float = 20, cabecera: float = 34) -> Lienzo:
     """Columnas compactadas (sin huecos) y nodos de cada columna centrados verticalmente."""
+    w, h = w or d.ancho_nodo, h or d.alto_nodo
     usadas = sorted({n.columna for n in d.nodos})
     indice = {c: i for i, c in enumerate(usadas)}
     por_col: dict[int, list[Nodo]] = {c: [n for n in d.nodos if n.columna == c] for c in usadas}

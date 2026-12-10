@@ -48,6 +48,12 @@ class CuerpoContexto(ConVersion):
     usuarios_concurrentes: int | None = Field(None, ge=0, le=100_000_000)
 
 
+class CuerpoInfra(ConVersion):
+    bloque: str | None = Field(None, max_length=18, pattern=r"^$|^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$")
+    region: str | None = Field(None, max_length=60)
+    region_dr: str | None = Field(None, max_length=60)
+
+
 class CuerpoNota(ConVersion):
     nota: str = Field(max_length=1000)
 
@@ -223,7 +229,7 @@ def crear_app(contenedor: Contenedor | None = None, preparar: bool = True) -> Fa
         return Response(p.contenido, media_type="application/zip", headers=_adjunto(p.nombre))
 
     @app.get("/dts/{id_trabajo}/diagramas/{clave}.{formato}", dependencies=[Depends(autenticar)], tags=["entrega"])
-    def diagrama(id_trabajo: str, clave: Literal["contexto", "componentes", "despliegue"],
+    def diagrama(id_trabajo: str, clave: Literal["contexto", "componentes", "despliegue", "infraestructura"],
                  formato: Literal["svg", "png", "mmd"], descargar: bool = False):
         dt = _dt(id_trabajo)
         r = c.entrega.diagrama(dt, clave, formato)
@@ -257,6 +263,13 @@ def crear_app(contenedor: Contenedor | None = None, preparar: bool = True) -> Fa
         if not cambios:
             raise HTTPException(422, "Sin cambios")
         return _vista(c.revision.editar_contexto(id_trabajo, b.version, quien, cambios))
+
+    @app.patch("/dts/{id_trabajo}/infraestructura", dependencies=dep, tags=["revision"])
+    def editar_infraestructura(id_trabajo: str, b: CuerpoInfra, quien: str = Depends(autor)):
+        """Fija el bloque CIDR asignado por el IPAM y/o las regiones (vacío = volver al valor propuesto)."""
+        if b.bloque is None and b.region is None and b.region_dr is None:
+            raise HTTPException(422, "Sin cambios")
+        return _vista(c.revision.editar_infraestructura(id_trabajo, b.version, quien, b.bloque, b.region, b.region_dr))
 
     @app.post("/dts/{id_trabajo}/alertas/{indice}/resolver", dependencies=dep, tags=["revision"])
     def resolver_alerta(id_trabajo: str, indice: int, b: CuerpoNota, quien: str = Depends(autor)):

@@ -10,7 +10,9 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Emu, Inches, Pt
 
-from dtgen.dominio.diagramas import diagrama_componentes, diagrama_contexto, diagrama_despliegue
+from dtgen.dominio import infraestructura as I
+from dtgen.dominio.diagramas import (diagrama_componentes, diagrama_contexto, diagrama_despliegue,
+                                     diagrama_infraestructura)
 from dtgen.dominio.modelos import DisenoTecnico
 from dtgen.dominio.revision import datos_aprobacion, evaluar_puertas
 
@@ -53,6 +55,7 @@ class ExportadorPptx:
         self._imagen("Arquitectura de componentes", diagrama_componentes(dt.alcance, dt.componentes))
         self._seguridad()
         self._despliegue()
+        self._infraestructura()
         self._calidad()
         self._pendientes()
         self._cierre()
@@ -126,6 +129,36 @@ class ExportadorPptx:
             ("RTO / RPO", f"{v('rto', '—')} / {v('rpo', '—')}")])
         self._vinetas(s, Inches(7), Inches(4.0), Inches(5.7),
                       [i.valor for i in dt.reglas.listas.get("observabilidad", [])][:6], 12)
+
+    def _infraestructura(self):
+        dt = self.dt
+        plan = dt.infraestructura
+        infra = diagrama_infraestructura(dt)
+        if not infra:
+            return
+        s = self._titulo(f"Infraestructura y red · {plan['proveedor_nombre']}")
+        alto = self._insertar_png(s, self.render.png(infra), Inches(0.6), Inches(1.25), Inches(12.1), Inches(3.2))
+        pares = I.resumen(plan)[1:]  # el proveedor ya está en el título
+        mitad = (len(pares) + 1) // 2
+        y = Inches(1.25) + alto + Inches(0.35)
+        self._lista(s, Inches(0.6), y, Inches(5.9), pares[:mitad], tam=13)
+        self._lista(s, Inches(6.8), y, Inches(5.9), pares[mitad:], tam=13)
+
+        t = I.tablas(plan)
+        s = self._titulo(f"{plan['landing_zone']['unidad']} y workspaces por ambiente")
+        enc, filas = t["landing_zone"]
+        self._tabla(s, enc, filas, [Inches(x) for x in (1.1, 3.0, 2.6, 2.4, 1.7, 0.9)], 12)
+        prod = next(a for a in plan["ambientes"] if a["produccion"])
+        niveles: dict[str, list] = {}
+        for x in prod["subredes"]:
+            niveles.setdefault(x["nivel"], []).append(x)
+        subred = [[I.NIVELES.get(n, n), " · ".join(x["cidr"] for x in xs), xs[0]["uso"]] for n, xs in niveles.items()]
+        y = Inches(1.4) + Inches(0.4) * (len(filas) + 1) + Inches(0.6)
+        self._caja(s, Inches(0.6), y - Inches(0.45), Inches(12), Inches(0.3),
+                   f"Subredes de producción · {prod['cidr']} · {len(prod['zonas'])} zona(s): {', '.join(prod['zonas'])}",
+                   13, TENUE, True)
+        self._tabla(s, ["Nivel", "CIDR por zona", "Uso"], subred,
+                    [Inches(x) for x in (1.8, 5.6, 4.3)], 11, y=y)
 
     def _calidad(self):
         dt = self.dt
@@ -205,6 +238,7 @@ class ExportadorPptx:
         escala = min(ancho_max / w, alto_max / h)
         ancho, alto = Emu(int(w * escala)), Emu(int(h * escala))
         s.shapes.add_picture(io.BytesIO(png), x + (ancho_max - ancho) // 2, y, ancho, alto)
+        return alto
 
     @staticmethod
     def _caja(s, x, y, w, h, texto, tam, color, negrita=False, alinear=PP_ALIGN.LEFT):
@@ -215,7 +249,7 @@ class ExportadorPptx:
         par.font.size, par.font.bold, par.font.color.rgb = Pt(tam), negrita, color
 
     @staticmethod
-    def _lista(s, x, y, w, pares):
+    def _lista(s, x, y, w, pares, tam: int = 17):
         tf = s.shapes.add_textbox(x, y, w, Inches(5)).text_frame
         tf.word_wrap = True
         for i, (k, v) in enumerate(pares):
@@ -223,8 +257,8 @@ class ExportadorPptx:
             r1 = par.add_run()
             r1.text, r1.font.size, r1.font.bold, r1.font.color.rgb = f"{k}\n", Pt(12), True, TENUE
             r2 = par.add_run()
-            r2.text, r2.font.size, r2.font.color.rgb = v, Pt(17), OSCURO
-            par.space_after = Pt(12)
+            r2.text, r2.font.size, r2.font.color.rgb = v, Pt(tam), OSCURO
+            par.space_after = Pt(12 if tam > 14 else 6)
 
     @staticmethod
     def _vinetas(s, x, y, w, items, tam):
@@ -236,9 +270,9 @@ class ExportadorPptx:
             par.space_after = Pt(6)
 
     @staticmethod
-    def _tabla(s, encabezados, filas, anchos, tam):
-        alto = Inches(0.4) * (len(filas) + 1)
-        t = s.shapes.add_table(len(filas) + 1, len(encabezados), Inches(0.6), Inches(1.4), sum(anchos, Emu(0)), alto).table
+    def _tabla(s, encabezados, filas, anchos, tam, y=Inches(1.4), alto_fila=Inches(0.4)):
+        alto = alto_fila * (len(filas) + 1)
+        t = s.shapes.add_table(len(filas) + 1, len(encabezados), Inches(0.6), y, sum(anchos, Emu(0)), alto).table
         for j, w in enumerate(anchos):
             t.columns[j].width = w
         for j, e in enumerate(encabezados):

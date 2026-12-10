@@ -14,8 +14,13 @@ class RepositorioConocimientoFS:
         return yaml.safe_load((self.carpeta / nombre).read_text(encoding="utf-8")) or {}
 
     def catalogo(self) -> list[DefinicionDecision]:
-        return [DefinicionDecision(clave, d["pregunta"], dict(d["opciones"]))
+        return [DefinicionDecision(clave, d["pregunta"], dict(d["opciones"]), bool(d.get("politica", False)),
+                                   d.get("por_defecto"), {k: list(v) for k, v in (d.get("senales") or {}).items()})
                 for clave, d in self._yaml("catalogo_decisiones.yaml").items()]
+
+    def infraestructura(self) -> dict:
+        ruta = self.carpeta / "infraestructura.yaml"
+        return self._yaml("infraestructura.yaml") if ruta.is_file() else {}
 
     def reglas(self) -> list[Regla]:
         return [Regla(r["nombre"], r.get("si") or {}, r.get("agregar") or {}, r.get("fijar") or {})

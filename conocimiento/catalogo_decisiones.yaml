@@ -28,3 +28,20 @@ autenticacion:
     oidc_corporativo: Solo empleados internos (SSO corporativo).
     ciam_clientes: Usuarios externos o clientes finales se registran e inician sesión.
     mixto_ciam_y_corporativo: Hay clientes externos Y empleados internos (backoffice).
+
+proveedor_nube:
+  pregunta: ¿En qué nube o centro de datos se despliega?
+  # Decisión de POLÍTICA: no la toma la IA. Se usa lo que el documento indique explícitamente
+  # (señales) y, si no dice nada, el estándar corporativo (por_defecto). Un arquitecto la confirma.
+  politica: true
+  por_defecto: azure
+  opciones:
+    aws: Amazon Web Services (cuentas por ambiente con Control Tower).
+    azure: Microsoft Azure (suscripciones por ambiente con Azure Landing Zones). Estándar corporativo.
+    gcp: Google Cloud (proyectos por ambiente).
+    on_premise: Centro de datos propio con Red Hat OpenShift sobre VMware.
+  senales:
+    aws: [aws, amazon web services, amazon eks]
+    azure: [azure, microsoft azure]
+    gcp: [gcp, google cloud]
+    on_premise: [on premise, on-premise, centro de datos propio, data center propio, openshift, vmware]

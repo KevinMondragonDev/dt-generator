@@ -185,6 +185,7 @@ Cuando el DT está listo, la pestaña **Entrega final** (o el botón 📦) reún
    - **Contexto (C4 nivel 1):** personas → solución → sistemas externos.
    - **Componentes:** frontends, servicios, datos e integraciones.
    - **Despliegue:** repositorio → CI/CD → ambientes, con la estrategia de salida a producción.
+   - **Red de producción:** subredes con CIDR, servicios administrados, salida NAT y enlaces privados.
 
    Los genera el código a partir del DT, nunca la IA, así que siempre coinciden con lo aprobado. Si un
    arquitecto cambia algo, se redibujan.
@@ -193,17 +194,67 @@ Cuando el DT está listo, la pestaña **Entrega final** (o el botón 📦) reún
 | Archivo | Contenido |
 |---|---|
 | **Paquete `.zip`** | Todo lo de abajo en carpetas + `LEEME.md` (informe de revisión final) + `MANIFIESTO.sha256` |
-| Presentación `.pptx` | 12 diapositivas: portada con la aprobación, resumen, alcance, contexto, requerimientos, decisiones, arquitectura, seguridad, despliegue, calidad, pendientes y próximos pasos |
-| DT `.docx` | Documento completo con los 3 diagramas incrustados |
+| Presentación `.pptx` | 14 diapositivas: portada con la aprobación, resumen, alcance, contexto, requerimientos, decisiones, arquitectura, seguridad, despliegue, infraestructura y red, cuentas/workspaces y subredes, calidad, pendientes y próximos pasos |
+| DT `.docx` | Documento completo con los 4 diagramas incrustados |
 | DT `.md` / `.json` | Para el repositorio o la wiki (diagramas en Mermaid) y para integraciones |
 | `04_Trazabilidad/*.csv` | Requerimientos, componentes y controles, listos para Excel |
 | `05_Auditoria/` | Cada llamada a la IA (prompts y respuestas) y el historial de cambios con autor |
+| `06_Infraestructura/` | Plan de infraestructura (JSON y CSV) y esqueleto de Terraform por ambiente |
 
 El manifiesto permite demostrar que nada cambió después de la aprobación:
 `sha256sum -c MANIFIESTO.sha256`.
 
 Endpoints: `GET /dts/{id}/paquete.zip`, `GET /dts/{id}/resultado.{docx,pptx,md,json,jsonl}`,
-`GET /dts/{id}/diagramas/{contexto|componentes|despliegue}.{svg|png|mmd}`.
+`GET /dts/{id}/diagramas/{contexto|componentes|despliegue|infraestructura}.{svg|png|mmd}`.
+## Infraestructura: nube o centro de datos, red y workspaces
+
+Además del pipeline, el DT trae un **plan de infraestructura detallado**. Lo calcula el código, no la IA, a partir de
+las decisiones, la clasificación y `conocimiento/infraestructura.yaml`. El mismo DT siempre produce el mismo plan.
+
+**Proveedor.** `proveedor_nube` es una decisión de **política**:
+- si el documento dice explícitamente AWS, Azure, Google Cloud u on-premise (OpenShift o VMware), se usa eso;
+- si no dice nada, se usa el estándar corporativo (`por_defecto` en el catálogo);
+- si menciona varias opciones, se genera una alerta.
+
+Queda pendiente de revisión (ADR) como cualquier otra decisión. Al cambiarla, todo el plan se recalcula.
+
+| | AWS | Azure | Google Cloud | Enterprise (on-premise) |
+|---|---|---|---|---|
+| Landing zone | Control Tower + Organizations | Azure Landing Zones (CAF) | Resource Manager | Clústeres OpenShift |
+| Unidad por ambiente | Cuenta | Suscripción | Proyecto | Proyecto (namespace) |
+| Agrupación | OU Workloads/Prod·NonProd | Grupo de administración | Carpeta | Clúster prod / no-prod |
+| Red | VPC | VNet | VPC | Segmento / VLAN |
+| Estado de Terraform | S3 + DynamoDB | Storage Account | GCS | Terraform Enterprise |
+
+**Qué incluye el plan:**
+- **Por ambiente:** cuenta, suscripción o proyecto, con su agrupación, su workspace de Terraform y su clave de estado
+  remoto.
+- **Red:** un bloque por solución dentro de la supernet corporativa, un `/19` por ambiente y subredes por nivel
+  (pública, aplicación, datos, endpoints privados) **y por zona**. Usa `ipaddress`, sin solapes, y las pruebas lo
+  verifican para los 4 proveedores. Zonas en producción según la criticidad: alta 3, media 2, baja 1; los ambientes
+  previos a producción (uat/preprod) replican la topología.
+- **Servicios administrados** del proveedor según las decisiones: cómputo, base de datos con alta disponibilidad,
+  mensajería, caché, WAF, API gateway, identidad, secretos, objetos, observabilidad y respaldo.
+- **Dimensionamiento inicial** por ambiente, **reglas de red** de lista blanca (lo demás se deniega) y **conectividad**:
+  los sistemas internos o legados (core, mainframe, SAP…) van por enlace privado (Direct Connect, ExpressRoute,
+  Interconnect o MPLS); los SaaS van por NAT con lista blanca.
+- **Recuperación ante desastres:** región DR y estrategia (warm standby o pilot light) según RTO/RPO.
+- **Etiquetas** obligatorias.
+
+**Revisión.** El bloque de red propuesto se deriva del nombre y genera una alerta: "confírmalo en el IPAM". En la
+pestaña **Infraestructura** el arquitecto fija el bloque real y las regiones (`PATCH /dts/{id}/infraestructura`). Se
+valida que el bloque sea privado y alcance para todos los ambientes, y lo fijado se conserva en cada recálculo. La
+puerta "controles" exige que exista el plan.
+
+**Exportación.**
+- Diagrama **Red de producción**: subredes con CIDR, puertos, endpoints privados, NAT y enlace privado.
+- Sección 10.1 del DT en Word y Markdown, y 2 diapositivas.
+- En el paquete, `06_Infraestructura/`: plan en JSON, CSV de cuentas, subredes, servicios, flujos y conectividad, y
+  `terraform/envs/<ambiente>/{backend.tf, terraform.tfvars}` por ambiente, sin secretos.
+
+Para adaptarlo a tu organización edita `conocimiento/infraestructura.yaml`: prefijo, supernet de tu IPAM, regiones,
+servicios homologados y palabras que implican enlace privado.
+
 ## Interfaz web
 
 Está en `http://localhost:8000`. Es una SPA sin dependencias que cumple una CSP estricta. Funciones:
@@ -228,6 +279,7 @@ Está en `http://localhost:8000`. Es una SPA sin dependencias que cumple una CSP
 | GET | `/dts/{id}/dt` | DT + puertas + `aprobable` |
 | PUT/POST | `/dts/{id}/decisiones/{clave}` · `/confirmar` · `/decisiones/confirmar-todas` | ADR |
 | PATCH | `/dts/{id}/contexto` | Reclasificar (recalcula reglas) |
+| PATCH | `/dts/{id}/infraestructura` | Fijar bloque CIDR del IPAM y regiones (recalcula la red) |
 | POST | `/dts/{id}/alertas/{i}/resolver` · `/por-confirmar/{i}` · `/preguntas/{i}` | Verificación |
 | PUT | `/dts/{id}/requerimientos/{req}/cobertura` | Trazabilidad manual |
 | POST | `/dts/{id}/aprobar` · `/reabrir` | Ciclo de vida (422 si las puertas no pasan) |
@@ -253,7 +305,8 @@ rutas salvo `/salud` y `/metricas` exigen `X-API-Key`. Detalles completos en `/d
 1. `conocimiento/estandares.md`: reemplaza con tus estándares reales (puedes agregar más `.md`).
 2. `conocimiento/catalogo_decisiones.yaml`: las decisiones y opciones que tu empresa permite.
 3. `conocimiento/reglas.yaml`: controles obligatorios de seguridad, plataforma, deploy y observabilidad.
-4. `dtgen/adaptadores/salida/render/plantillas/dt.md.j2`: el formato de tu DT.
+4. `conocimiento/infraestructura.yaml`: nubes y centro de datos, supernet del IPAM, regiones, servicios homologados.
+5. `dtgen/adaptadores/salida/render/plantillas/dt.md.j2`: el formato de tu DT.
 
 ## Pruebas
 

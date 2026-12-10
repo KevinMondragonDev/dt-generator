@@ -82,6 +82,14 @@ class ServicioRevision:
                              f"Pregunta #{indice + 1} {'diferida' if diferir else 'respondida'}",
                              lambda dt: R.responder_pregunta(dt, indice, respuesta, diferir))
 
+    def _infra(self) -> dict:
+        return self.conocimiento.infraestructura() if hasattr(self.conocimiento, "infraestructura") else {}
+
+    def editar_infraestructura(self, id_trabajo, version, autor, bloque=None, region=None, region_dr=None):
+        cambios = ", ".join(f"{k}={v}" for k, v in (("bloque", bloque), ("región", region), ("región DR", region_dr)) if v)
+        return self._aplicar(id_trabajo, version, autor, f"Infraestructura: {cambios or 'sin cambios'}",
+                             lambda dt: R.editar_infraestructura(dt, self._infra(), bloque, region, region_dr))
+
     def aprobar(self, id_trabajo, version, autor):
         return self._aplicar(id_trabajo, version, autor, "DT APROBADO", R.aprobar)
 
@@ -107,7 +115,7 @@ class ServicioRevision:
             if version != dt.version:
                 raise ErrorConflicto(f"El DT cambió (versión actual {dt.version}, enviada {version}). Recarga.")
             operacion(dt)
-            R.recalcular(dt, self.conocimiento.reglas())
+            R.recalcular(dt, self.conocimiento.reglas(), self._infra())
             dt.version += 1
             dt.historial.append({"version": dt.version, "fecha": ahora(), "autor": autor, "accion": accion})
             t = self.almacen.repo.obtener(id_trabajo)

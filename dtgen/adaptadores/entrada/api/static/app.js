@@ -5,7 +5,7 @@ const $ = (s) => document.querySelector(s);
 const PASOS = ["Extrayendo requerimientos", "Clasificando contexto", "Tomando decisiones de arquitectura",
   "Diseñando componentes y verificando trazabilidad", "Detectando preguntas abiertas", "Redactando resumen ejecutivo"];
 const TABS = [["resumen", "Resumen"], ["requerimientos", "Requerimientos"], ["arquitectura", "Arquitectura"],
-  ["operacion", "Seguridad y operación"], ["verificacion", "Verificación"], ["preguntas", "Preguntas"], ["historial", "Historial"],
+  ["operacion", "Seguridad y operación"], ["infraestructura", "Infraestructura"], ["verificacion", "Verificación"], ["preguntas", "Preguntas"], ["historial", "Historial"],
   ["entrega", "Entrega final"]];
 const PUERTA_TAB = { requerimientos: "requerimientos", por_confirmar: "verificacion", trazabilidad: "requerimientos",
   alertas: "verificacion", decisiones: "arquitectura", preguntas: "preguntas", controles: "operacion" };
@@ -271,7 +271,8 @@ function renderDT() {
       onclick: () => { st.tab = k; history.replaceState(null, "", `#/dt/${st.id}/${k}`); renderDT(); } },
       t, cont[k] ? h("span", { class: "contador" }, cont[k]) : null)));
   const vistaTab = { resumen: tabResumen, requerimientos: tabReqs, arquitectura: tabArq, operacion: tabOperacion,
-    verificacion: tabVerificacion, preguntas: tabPreguntas, historial: tabHistorial, entrega: tabEntrega }[st.tab] || tabResumen;
+    verificacion: tabVerificacion, preguntas: tabPreguntas, historial: tabHistorial, entrega: tabEntrega,
+    infraestructura: tabInfra }[st.tab] || tabResumen;
   $("#principal").replaceChildren(cab, h("div", { class: "dt-grid" },
     h("div", {}, tabs, vistaTab(dt, editable)), panelPuertas(v, editable)));
 }
@@ -495,10 +496,92 @@ function tabHistorial(dt) {
           h("td", {}, t.estado === "ok" ? chip("ok", "chip-ok") : chip("fallo", "chip-mal"))))))));
 }
 
+/* ---------- infraestructura: nube o centro de datos, red, workspaces ---------- */
+const tieneInfra = (dt) => !!(dt.infraestructura && dt.infraestructura.ambientes && dt.infraestructura.ambientes.length);
+const NIVEL = { publica: "Pública", aplicacion: "Aplicación", datos: "Datos", endpoints: "Endpoints privados" };
+const tablaSimple = (enc, filas, mono = []) => h("div", { class: "tabla-scroll" }, h("table", {},
+  h("thead", {}, h("tr", {}, enc.map((e) => h("th", {}, e)))),
+  h("tbody", {}, filas.map((f) => h("tr", {}, f.map((x, i) => h("td", mono.includes(i) ? { class: "mono" } : {}, x)))))));
+
+function tabInfra(dt, editable) {
+  if (!tieneInfra(dt)) {
+    return tarjeta(h("h2", {}, "Infraestructura"), h("p", { class: "tenue" },
+      "Este DT no tiene plan de infraestructura (se generó antes de esta función o falta conocimiento/infraestructura.yaml). ",
+      "Cualquier cambio en Arquitectura lo recalcula."));
+  }
+  const P = dt.infraestructura, lz = P.landing_zone, par = P.parametros, fij = P.parametros_fijados || {};
+  const prov = dt.decisiones.find((d) => d.clave === "proveedor_nube");
+  const ent = {
+    bloque: h("input", { type: "text", value: fij.bloque || "", placeholder: par.bloque, maxlength: 18, disabled: !editable, class: "mono" }),
+    region: h("input", { type: "text", value: fij.region || "", placeholder: par.region, maxlength: 60, disabled: !editable }),
+    region_dr: h("input", { type: "text", value: fij.region_dr || "", placeholder: par.region_dr || "—", maxlength: 60, disabled: !editable }),
+  };
+  const guardar = () => {
+    const b = ent.bloque.value.trim();
+    if (b && !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(b)) { aviso("El bloque debe tener formato CIDR, p. ej. 10.70.0.0/17", "error"); return; }
+    mutar("PATCH", "/infraestructura", { bloque: b, region: ent.region.value.trim(), region_dr: ent.region_dr.value.trim() },
+      "Infraestructura recalculada: subredes, workspaces y Terraform actualizados");
+  };
+  const ambSel = h("select", {}, P.ambientes.map((a) => h("option", { value: a.nombre, selected: a.produccion }, a.nombre)));
+  const zonaSub = h("div");
+  const pintarSub = () => {
+    const a = P.ambientes.find((x) => x.nombre === ambSel.value) || P.ambientes[0];
+    zonaSub.replaceChildren(
+      h("p", { class: "tenue" }, `${P.red_nombre} `, h("b", { class: "mono" }, a.cidr), ` · ${a.zonas.length} zona(s) · región ${a.region} · `,
+        `${lz.unidad}: `, h("b", {}, a.unidad)),
+      tablaSimple(["Nivel", "Zona", "CIDR", "Uso"], a.subredes.map((s) => [NIVEL[s.nivel] || s.nivel, s.zona, s.cidr, s.uso]), [2]),
+      h("p", { class: "tenue" }, "Dimensionamiento inicial: ", `cómputo ${a.dimensionamiento.computo}; base de datos ${a.dimensionamiento.base_datos}; respaldo ${a.dimensionamiento.respaldo}.`));
+  };
+  ambSel.addEventListener("change", pintarSub);
+  pintarSub();
+  const img = h("img", { alt: "Diagrama de red de producción", class: "previa" });
+  cargarPrevia(img, "infraestructura");
+  const r = P.recuperacion;
+
+  return h("div", {},
+    tarjeta(h("div", { class: "fila entre" }, h("div", {},
+      h("h2", {}, P.proveedor_nombre),
+      h("p", { class: "tenue" }, `${lz.herramienta} · una ${lz.unidad.toLowerCase()} por ambiente, agrupadas por ${lz.agrupacion.toLowerCase()}.`,
+        prov ? ` Origen: ${prov.justificacion}` : "")),
+      editable ? h("button", { class: "btn btn-peq", onclick: () => { st.tab = "arquitectura"; renderDT(); } }, "Cambiar proveedor (ADR)") : null),
+      h("div", { class: "rejilla" },
+        h("label", { class: "campo" }, "Bloque de red asignado (IPAM)", ent.bloque,
+          h("small", { class: P.bloque_confirmado ? "tenue" : "aviso-texto" },
+            P.bloque_confirmado ? "Fijado por arquitectura" : `Propuesto ${par.bloque} (derivado del nombre): confírmalo con redes`)),
+        h("label", { class: "campo" }, "Región principal", ent.region),
+        h("label", { class: "campo" }, "Región de recuperación (DR)", ent.region_dr,
+          h("small", { class: "tenue" }, dt.contexto.criticidad === "alta" ? "Criticidad alta: se planifica DR en otra región" : "Solo aplica con criticidad alta"))),
+      editable ? h("div", { class: "fila" }, h("button", { class: "btn btn-primario btn-peq", onclick: guardar }, "Guardar y recalcular"),
+        h("small", { class: "tenue" }, "Vacío = usar el valor propuesto. Se valida que el bloque sea privado y alcance para todos los ambientes.")) : null),
+    tarjeta(h("h2", {}, "Red de producción"),
+      h("button", { class: "previa-marco", title: "Ver en grande", onclick: () => ampliar(img.src, "Red de producción") }, img)),
+    tarjeta(h("h2", {}, `${lz.unidad} y workspaces por ambiente`),
+      tablaSimple(["Ambiente", lz.unidad, lz.agrupacion, "Workspace Terraform", "Estado remoto", "Red (CIDR)"],
+        P.ambientes.map((a) => [a.nombre, a.unidad, a.agrupacion, a.workspace, a.estado, a.cidr]), [1, 3, 4, 5])),
+    tarjeta(h("div", { class: "fila entre" }, h("h2", {}, "Subredes"), h("label", { class: "fila" }, "Ambiente ", ambSel)), zonaSub),
+    tarjeta(h("h2", {}, "Servicios administrados"),
+      tablaSimple(["Capacidad", "Servicio", "Por qué"], P.servicios.map((s) => [s.capacidad, s.servicio, s.motivo]))),
+    tarjeta(h("h2", {}, "Reglas de red"), h("p", { class: "tenue" }, `${P.firewall}. Todo lo no listado se deniega.`),
+      tablaSimple(["Origen", "Destino", "Puerto", "Motivo"], P.flujos.map((f) => [f.origen, f.destino, f.puerto, f.motivo]), [2])),
+    h("div", { class: "rejilla" },
+      tarjeta(h("h2", {}, "Conectividad externa"), P.conectividad.length
+        ? tablaSimple(["Sistema", "Vía", "Seguridad"], P.conectividad.map((c) => [c.sistema, c.via, c.seguridad]))
+        : h("p", { class: "tenue" }, "Sin integraciones externas.")),
+      tarjeta(h("h2", {}, "Recuperación ante desastres"),
+        h("p", {}, chip(r.estrategia, "chip-info")), h("p", {}, `Región principal ${r.region_principal} · DR ${r.region_dr}`),
+        h("p", {}, "RTO ", chip(r.rto), " · RPO ", chip(r.rpo)), h("p", { class: "tenue" }, r.detalle))),
+    tarjeta(h("h2", {}, "Infraestructura como código"),
+      h("p", { class: "tenue" }, `${P.iac.herramienta}: un workspace y un estado remoto por ambiente. El paquete de entrega incluye `,
+        h("code", {}, "06_Infraestructura/terraform"), " con backend.tf y terraform.tfvars por ambiente (sin secretos)."),
+      h("pre", { class: "codigo" }, P.iac.estructura.join("\n")),
+      h("p", {}, "Etiquetas obligatorias: ", Object.entries(P.etiquetas).map(([k, v]) => chip(`${k}=${v}`)))));
+}
+
 /* ---------- entrega final: revisión de todo + paquete para presentar ---------- */
 const DIAGRAMAS = [["contexto", "Contexto (C4 nivel 1)", "Quién usa la solución y con qué sistemas se integra"],
   ["componentes", "Componentes", "Frontends, servicios, datos e integraciones"],
-  ["despliegue", "Despliegue", "Pipeline CI/CD, ambientes y estrategia de salida a producción"]];
+  ["despliegue", "Despliegue", "Pipeline CI/CD, ambientes y estrategia de salida a producción"],
+  ["infraestructura", "Red de producción", "Subredes, servicios administrados, salida a internet y enlaces privados"]];
 const vistasPrevias = new Map(); // "id:version:clave" -> URL blob (se reutiliza mientras no cambie la versión)
 
 function aprobacion(dt) {
@@ -540,6 +623,11 @@ function tabEntrega(dt) {
       dt.decisiones.map((d) => `${d.clave.replace(/_/g, " ")}: ${d.opcion.replace(/_/g, " ")}`).join(" · ") + ` (${dt.decisiones.length - ia} cambiadas por arquitectura)`, "arquitectura"),
     fila(p.controles, `Seguridad: ${(L.seguridad || []).length} controles obligatorios`,
       `Plataforma: ${val("plataforma_base") || "—"} · Deploy: ${val("estrategia_deploy") || "—"} · RTO/RPO: ${val("rto") || "—"}/${val("rpo") || "—"}`, "operacion"),
+    fila(tieneInfra(dt) && !!(dt.infraestructura.bloque_confirmado), tieneInfra(dt)
+      ? `Infraestructura: ${dt.infraestructura.proveedor_nombre} · ${dt.infraestructura.ambientes.length} ambientes`
+      : "Infraestructura sin plan",
+    tieneInfra(dt) ? `Red ${dt.infraestructura.parametros.bloque}${dt.infraestructura.bloque_confirmado ? " (IPAM)" : " — propuesta, confírmala en el IPAM"} · región ${dt.infraestructura.parametros.region}`
+      : "Define el proveedor en Arquitectura", "infraestructura"),
     fila(p.alertas, `Verificación: ${dt.alertas.filter((a) => a.resuelta).length}/${dt.alertas.length} alertas resueltas`,
       `Índice de confianza de la IA: ${dt.confianza}/100`, "verificacion"),
     fila(p.preguntas, `Preguntas de negocio: ${cuenta("respondida")} respondidas · ${cuenta("diferida")} diferidas · ${cuenta("abierta")} abiertas`,
@@ -549,7 +637,7 @@ function tabEntrega(dt) {
   // Diagramas con vista previa y descargas
   const diagramas = tarjeta(h("h2", {}, "Diagramas"),
     h("p", { class: "tenue" }, "Generados por código desde el DT: siempre coinciden con lo aprobado. SVG para editar o escalar, PNG para documentos, Mermaid para wikis."),
-    h("div", { class: "galeria" }, DIAGRAMAS.map(([clave, titulo, desc]) => {
+    h("div", { class: "galeria" }, DIAGRAMAS.filter(([k]) => k !== "infraestructura" || tieneInfra(dt)).map(([clave, titulo, desc]) => {
       const img = h("img", { alt: `Diagrama de ${titulo}`, class: "previa" });
       cargarPrevia(img, clave);
       return h("figure", { class: "diagrama-tarjeta" },
@@ -568,7 +656,7 @@ function tabEntrega(dt) {
     entregable("📦", "Paquete de entrega completo (.zip)",
       "Todo lo de abajo organizado en carpetas + informe de revisión final (LEEME) + manifiesto SHA-256 + trazabilidad en Excel (CSV) + auditoría de la IA",
       () => descargarRuta(`/dts/${st.id}/paquete.zip`, "Preparando el paquete…"), true),
-    entregable("📊", "Presentación ejecutiva (PowerPoint)", "12 diapositivas: alcance, contexto, decisiones, arquitectura, seguridad, despliegue, calidad y pendientes",
+    entregable("📊", "Presentación ejecutiva (PowerPoint)", "14 diapositivas: alcance, contexto, decisiones, arquitectura, seguridad, despliegue, infraestructura, calidad y pendientes",
       () => descargarRuta(`/dts/${st.id}/resultado.pptx`, "Generando la presentación…")),
     entregable("📄", "Diseño técnico (Word)", "Documento completo con diagramas, para circular y firmar", () => descargar("docx")),
     entregable("📝", "Diseño técnico (Markdown)", "Para el repositorio o la wiki; diagramas en Mermaid", () => descargar("md")),

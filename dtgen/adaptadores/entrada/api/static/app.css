@@ -155,3 +155,11 @@ dialog::backdrop { background: rgba(10,15,30,.45); }
 dialog.dlg-ancho { width: min(1200px, 96vw); }
 .ampliado { overflow: auto; max-height: 75vh; border: 1px solid var(--borde); border-radius: 8px; background: #fff; }
 .ampliado img { display: block; min-width: 100%; }
+
+/* infraestructura */
+.mono { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+pre.codigo { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: var(--radio); overflow-x: auto;
+  font: 12.5px/1.5 ui-monospace, Consolas, monospace; }
+.aviso-texto { color: #9a5b00; display: block; }
+.rejilla label small { display: block; margin-top: 4px; }
+td.mono { white-space: nowrap; }

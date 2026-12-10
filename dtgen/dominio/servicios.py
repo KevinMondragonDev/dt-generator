@@ -1,8 +1,9 @@
 """Servicios de dominio: reglas de negocio puras y deterministas."""
+import re
 from typing import Any
 
-from .modelos import (Alcance, Componente, ItemRegla, Regla, Requerimiento, ResultadoReglas,
-                      TipoRequerimiento)
+from .modelos import (Alcance, Alerta, Componente, Decision, DefinicionDecision, ItemRegla, Regla,
+                      Requerimiento, ResultadoReglas, TipoRequerimiento)
 from .diagramas import diagrama_componentes
 from .texto import similares
 
@@ -81,3 +82,34 @@ def diagrama_mermaid(alcance: Alcance, comps: list[Componente]) -> str:
 
 def _afinidad(a: str, b: str) -> int:
     return len(set(tokens(a)) & set(tokens(b)))
+
+
+# ---------- Decisiones de política (no las toma la IA) ----------
+def decidir_por_politica(definicion: DefinicionDecision, documento: str) -> tuple[Decision, Alerta | None]:
+    """Usa lo que el documento indique explícitamente (señales); si no dice nada, el estándar corporativo.
+
+    Queda sin revisar: un arquitecto debe confirmarla (puerta de calidad "decisiones").
+    """
+    texto = _sin_tildes(documento)
+    encontradas = [op for op, senales in definicion.senales.items()
+                   if any(re.search(rf"(?<![a-z0-9]){re.escape(_sin_tildes(s))}(?![a-z0-9])", texto) for s in senales)]
+    defecto = definicion.por_defecto or next(iter(definicion.opciones))
+
+    def nueva(op: str, justificacion: str) -> Decision:
+        return Decision(definicion.clave, definicion.pregunta, op, justificacion, origen="politica")
+
+    if len(encontradas) == 1:
+        op = encontradas[0]
+        return nueva(op, f"El documento lo indica explícitamente ({op}). {definicion.opciones.get(op, '')}"), None
+    if encontradas:
+        op = defecto if defecto in encontradas else encontradas[0]
+        return (nueva(op, f"El documento menciona varias opciones ({', '.join(encontradas)}); se propone {op}."),
+                Alerta("politica", "media", f"'{definicion.clave}': el documento menciona {', '.join(encontradas)}; "
+                                            f"confirma cuál aplica"))
+    return nueva(defecto, f"Estándar corporativo: {definicion.opciones.get(defecto, defecto)} "
+                          "El documento no indica otra opción."), None
+
+
+def _sin_tildes(s: str) -> str:
+    import unicodedata
+    return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()

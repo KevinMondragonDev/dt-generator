@@ -17,6 +17,11 @@ TEXTO, LINEA, TENUE = "#1b2232", "#8a93a8", "#5d6679"
 
 
 def _curva(c1, c2):
+    if abs(c1.x - c2.x) < 1:  # misma columna: conector vertical (borde inferior -> superior, o al revés)
+        x = c1.x + c1.w / 2
+        y1, y2 = (c1.y + c1.h, c2.y) if c1.y < c2.y else (c1.y, c2.y + c2.h)
+        dy = (y2 - y1) / 3
+        return (x, y1), (x, y1 + dy), (x, y2 - dy), (x, y2)
     x1, y1, x2, y2 = c1.x + c1.w, c1.y + c1.h / 2, c2.x, c2.y + c2.h / 2
     dx = max(30.0, (x2 - x1) / 2)
     return (x1, y1), (x1 + dx, y1), (x2 - dx, y2), (x2, y2)
@@ -62,11 +67,15 @@ class RenderDiagramas:
                 p.append(f'<ellipse cx="{c.x + c.w / 2:.0f}" cy="{c.y + desplaz + 7:.0f}" rx="{c.w / 2 - 6:.0f}" ry="4" '
                          f'fill="none" stroke="{borde}" stroke-width="1"/>')
             color = "#ffffff" if n.forma == "sistema" else TEXTO
-            lineas = partir(("👤 " if n.forma == "actor" else "") + n.etiqueta)
-            y0 = c.y + desplaz + c.h / 2 - (len(lineas) - 1) * 7 + 4
+            lineas = partir(("👤 " if n.forma == "actor" else "") + n.etiqueta, max_chars=int(c.w / 7))
+            total = len(lineas) + (1 if n.sub else 0)
+            y0 = c.y + desplaz + c.h / 2 - (total - 1) * 7 + 4
             for i, linea in enumerate(lineas):
                 p.append(f'<text x="{c.x + c.w / 2:.0f}" y="{y0 + i * 14:.0f}" font-size="12" text-anchor="middle" '
                          f'fill="{color}"{" font-weight=\"600\"" if n.forma == "sistema" else ""}>{escape(linea)}</text>')
+            if n.sub:
+                p.append(f'<text x="{c.x + c.w / 2:.0f}" y="{y0 + len(lineas) * 14:.0f}" font-size="10.5" '
+                         f'text-anchor="middle" fill="{TENUE}" font-family="Consolas, monospace">{escape(n.sub)}</text>')
             p.append("</g>")
         p.append("</svg>")
         return "\n".join(p)
@@ -115,12 +124,17 @@ class RenderDiagramas:
                 g.ellipse([s(c.x + 6), s(c.y + desplaz + 3), s(c.x + c.w - 6), s(c.y + desplaz + 11)], outline=borde)
             color = "#ffffff" if n.forma == "sistema" else TEXTO
             f = _fuente(int(s(12)), n.forma == "sistema")
-            lineas = partir(n.etiqueta)
+            lineas = partir(n.etiqueta, max_chars=int(c.w / 7))
             alto_linea = s(14)
-            y0 = s(c.y + desplaz + c.h / 2) - alto_linea * len(lineas) / 2
+            total = len(lineas) + (1 if n.sub else 0)
+            y0 = s(c.y + desplaz + c.h / 2) - alto_linea * total / 2
             for i, linea in enumerate(lineas):
                 ancho = g.textlength(linea, font=f)
                 g.text((s(c.x + c.w / 2) - ancho / 2, y0 + i * alto_linea), linea, fill=color, font=f)
+            if n.sub:
+                fs = _fuente(int(s(10)))
+                ancho = g.textlength(n.sub, font=fs)
+                g.text((s(c.x + c.w / 2) - ancho / 2, y0 + len(lineas) * alto_linea + s(1)), n.sub, fill=TENUE, font=fs)
         buf = io.BytesIO()
         img.save(buf, "PNG", optimize=True)
         return buf.getvalue()
@@ -138,7 +152,10 @@ def _simplificar(pts):
     """Redondea y quita puntos colineales: PIL deja huecos al unir muchos segmentos casi rectos."""
     pts = [(round(x), round(y)) for x, y in pts]
     if pts[0][1] == pts[-1][1]:
-        return [pts[0], (pts[-1][0] - 4, pts[-1][1]), pts[-1]]  # recta: un tramo (+ punto para orientar la flecha)
+        return [pts[0], (pts[-1][0] - 4, pts[-1][1]), pts[-1]]
+    if pts[0][0] == pts[-1][0]:  # vertical
+        signo = 1 if pts[-1][1] > pts[0][1] else -1
+        return [pts[0], (pts[-1][0], pts[-1][1] - 4 * signo), pts[-1]]  # recta: un tramo (+ punto para orientar la flecha)
     salida = [pts[0]]
     for p in pts[1:]:
         if p != salida[-1]:

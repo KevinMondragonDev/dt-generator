@@ -12,6 +12,7 @@ import re
 import zipfile
 from dataclasses import dataclass
 
+from dtgen.dominio import infraestructura as I
 from dtgen.dominio.diagramas import Diagrama, diagramas_del_dt
 from dtgen.dominio.modelos import DisenoTecnico
 from dtgen.dominio.revision import datos_aprobacion, evaluar_puertas
@@ -79,6 +80,15 @@ class ServicioEntrega:
         archivos["04_Trazabilidad/controles.csv"] = _csv(
             ["Categoría", "Control", "Regla que lo exige"],
             [[cat, i.valor, i.regla] for cat, items in dt.reglas.listas.items() for i in items])
+
+        if dt.infraestructura.get("ambientes"):
+            tablas = I.tablas(dt.infraestructura)
+            archivos["06_Infraestructura/plan_infraestructura.json"] = json.dumps(
+                dt.infraestructura, ensure_ascii=False, indent=2).encode()
+            for clave in ("landing_zone", "subredes", "servicios", "flujos", "conectividad"):
+                archivos[f"06_Infraestructura/{clave}.csv"] = _csv(*tablas[clave])
+            for ruta, texto in I.archivos_iac(dt.infraestructura).items():
+                archivos[f"06_Infraestructura/terraform/{ruta}"] = texto.encode("utf-8")
 
         auditoria = self.almacen.descargar(id_trabajo, "jsonl") if id_trabajo else None
         if auditoria:
@@ -155,10 +165,12 @@ def informe_revision(dt: DisenoTecnico, archivos: list[str]) -> str:
     L += ["## 3. Contenido del paquete", "",
           "| Carpeta | Para qué sirve |", "|---|---|",
           "| `01_Diseno_Tecnico` | El DT completo: Word (para circular y firmar), Markdown y JSON |",
-          "| `02_Diagramas` | Contexto (C4), componentes y despliegue en SVG (editable), PNG y Mermaid |",
+          "| `02_Diagramas` | Contexto (C4), componentes, despliegue y red de producción en SVG (editable), PNG y Mermaid |",
           "| `03_Presentacion` | Presentación ejecutiva en PowerPoint para exponer el proyecto |",
           "| `04_Trazabilidad` | Requerimientos, componentes y controles en CSV (Excel) |",
           "| `05_Auditoria` | Llamadas a la IA (prompts y respuestas) e historial de cambios |",
+          "| `06_Infraestructura` | Plan de nube o centro de datos: cuentas/suscripciones/proyectos, workspaces, "
+          "subredes, reglas de red y esqueleto de Terraform por ambiente |",
           "| `MANIFIESTO.sha256` | Huellas para verificar que ningún archivo se modificó |", "",
           "Archivos:", ""]
     L += [f"- `{a}`" for a in archivos if a != "LEEME.md"]

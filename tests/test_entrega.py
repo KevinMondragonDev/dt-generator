@@ -31,16 +31,16 @@ def _aprobado(dt, contenedor):
 
 
 # ---------- dominio ----------
-def test_tres_diagramas_coherentes_con_el_dt(dt):
-    ctx, comp, desp = diagramas_del_dt(dt)
-    assert [d.clave for d in (ctx, comp, desp)] == ["contexto", "componentes", "despliegue"]
+def test_diagramas_coherentes_con_el_dt(dt):
+    ctx, comp, desp, infra = diagramas_del_dt(dt)
+    assert [d.clave for d in (ctx, comp, desp, infra)] == ["contexto", "componentes", "despliegue", "infraestructura"]
     assert {n.etiqueta for n in ctx.nodos if n.forma == "externo"} == set(dt.alcance.integraciones)
     assert {n.etiqueta for n in comp.nodos if n.forma not in ("actor", "externo")} == {c.nombre for c in dt.componentes}
     ambientes = [n.etiqueta for n in desp.nodos if n.forma == "ambiente"]
     assert ambientes == [a.upper() for a in dt.reglas.valor("ambientes")]
     assert desp.aristas[-1].etiqueta == dt.reglas.valor("estrategia_deploy").replace("_", "-")
     # toda arista une nodos existentes y el layout no superpone cajas
-    for d in (ctx, comp, desp):
+    for d in (ctx, comp, desp, infra):
         ids = {n.id for n in d.nodos}
         assert all(a.origen in ids and a.destino in ids for a in d.aristas)
         cajas = list(distribuir(d).cajas.values())
@@ -98,8 +98,11 @@ def test_paquete_aprobado_completo_e_integro(contenedor, dt):
     esperados = {"LEEME.md", "MANIFIESTO.sha256", "01_Diseno_Tecnico/DT_Portal_de_Créditos.docx",
                  "01_Diseno_Tecnico/DT_Portal_de_Créditos.md", "01_Diseno_Tecnico/DT_Portal_de_Créditos.json",
                  "03_Presentacion/Presentacion_Portal_de_Créditos.pptx", "04_Trazabilidad/requerimientos.csv",
-                 "05_Auditoria/historial.json"}
-    esperados |= {f"02_Diagramas/{i}_{k}.{e}" for i, k in enumerate(["contexto", "componentes", "despliegue"], 1)
+                 "05_Auditoria/historial.json", "06_Infraestructura/plan_infraestructura.json",
+                 "06_Infraestructura/subredes.csv", "06_Infraestructura/terraform/README.md"}
+    esperados |= {f"06_Infraestructura/terraform/envs/{a}/{f}" for a in dt.reglas.valor("ambientes")
+                  for f in ("backend.tf", "terraform.tfvars")}
+    esperados |= {f"02_Diagramas/{i}_{k}.{e}" for i, k in enumerate(["contexto", "componentes", "despliegue", "infraestructura"], 1)
                   for e in ("svg", "png", "mmd")}
     assert esperados <= nombres
     # el manifiesto verifica cada archivo
@@ -108,12 +111,12 @@ def test_paquete_aprobado_completo_e_integro(contenedor, dt):
         assert hashlib.sha256(z.read(raiz + ruta)).hexdigest() == huella
     leeme = z.read(raiz + "LEEME.md").decode()
     assert "APROBADO** por **ana.arquitecta" in leeme and "✘" not in leeme
-    # Word con los 3 diagramas incrustados; PowerPoint con 12 diapositivas
+    # Word con los 4 diagramas incrustados; PowerPoint con 14 diapositivas
     doc = Document(io.BytesIO(z.read(raiz + "01_Diseno_Tecnico/DT_Portal_de_Créditos.docx")))
-    assert len(doc.inline_shapes) == 3
+    assert len(doc.inline_shapes) == 4
     assert "ana.arquitecta" in "".join(c.text for t in doc.tables for f in t.rows for c in f.cells)
     pptx = Presentation(io.BytesIO(z.read(raiz + "03_Presentacion/Presentacion_Portal_de_Créditos.pptx")))
-    assert len(pptx.slides) == 12
+    assert len(pptx.slides) == 14
     textos = " ".join(sh.text_frame.text for s in pptx.slides for sh in s.shapes if sh.has_text_frame)
     assert "BORRADOR" not in textos and "ana.arquitecta" in textos
     csv_ = z.read(raiz + "04_Trazabilidad/requerimientos.csv").decode("utf-8-sig")

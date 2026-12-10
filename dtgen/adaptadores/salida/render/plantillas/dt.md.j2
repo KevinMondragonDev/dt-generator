@@ -88,6 +88,31 @@
 ```mermaid
 {{ diagrama_despliegue }}
 ```
+{% if infra_resumen %}
+
+### 10.1 Infraestructura, red y workspaces
+{% for k, val in infra_resumen %}
+- **{{ k }}:** {{ val }}
+{% endfor %}
+
+```mermaid
+{{ diagrama_infraestructura }}
+```
+{% for clave, titulo in [("landing_zone", "Cuentas / suscripciones / proyectos y workspaces por ambiente"), ("subredes", "Subredes por zona"), ("servicios", "Servicios administrados"), ("dimensionamiento", "Dimensionamiento inicial (validar con pruebas de carga)"), ("flujos", "Reglas de red (todo lo no listado se deniega)"), ("conectividad", "Conectividad con sistemas externos")] %}
+{% if infra_tablas[clave][1] %}
+
+#### {{ titulo }}
+
+| {{ infra_tablas[clave][0] | join(" | ") }} |
+|{% for _ in infra_tablas[clave][0] %}---|{% endfor %}
+
+{% for fila in infra_tablas[clave][1] %}
+| {% for x in fila %}{{ x | celda }} | {% endfor %}
+
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% endif %}
 
 ## 11. Observabilidad y continuidad
 - **RTO:** {{ v.get("rto", "—") }} · **RPO:** {{ v.get("rpo", "—") }}{% if "rto" in origen %} _({{ origen.rto }})_{% endif %}
