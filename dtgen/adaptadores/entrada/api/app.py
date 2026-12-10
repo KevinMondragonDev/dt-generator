@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from dtgen.adaptadores.salida.cola import ColaLocal, ColaRedis
+from dtgen.aplicacion.entrega import nombre_archivo
 from dtgen.aplicacion.servicio_revision import ErrorConflicto, NoEncontrado, VistaDT
 from dtgen.aplicacion.servicio_trabajos import ErrorValidacion
 from dtgen.contenedor import Contenedor, construir
@@ -70,6 +71,12 @@ def _vista(v: VistaDT) -> dict:
     return {"dt": v.dt.a_dict(), "puertas": [asdict(p) for p in v.puertas], "aprobable": v.aprobable}
 
 
+def _adjunto(nombre: str) -> dict[str, str]:
+    """Content-Disposition seguro con tildes (RFC 6266/5987): ASCII de respaldo + nombre UTF-8."""
+    from urllib.parse import quote
+    ascii_ = nombre.encode("ascii", "ignore").decode() or "archivo"
+    return {"Content-Disposition": f"attachment; filename=\"{ascii_}\"; filename*=UTF-8''{quote(nombre)}"}
+
 def crear_app(contenedor: Contenedor | None = None, preparar: bool = True) -> FastAPI:
     configurar_logs()
     c = contenedor or construir()
@@ -109,7 +116,7 @@ def crear_app(contenedor: Contenedor | None = None, preparar: bool = True) -> Fa
         r.headers.setdefault("X-Frame-Options", "DENY")
         r.headers.setdefault("Referrer-Policy", "no-referrer")
         if not request.url.path.startswith("/docs"):
-            r.headers.setdefault("Content-Security-Policy", "default-src 'self'; img-src 'self' data:")
+            r.headers.setdefault("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:")
         return r
 
     @app.exception_handler(ErrorRevision)
@@ -197,8 +204,33 @@ def crear_app(contenedor: Contenedor | None = None, preparar: bool = True) -> Fa
         if r is None:
             raise HTTPException(404, "Resultado no disponible")
         datos, tipo = r
-        return Response(datos, media_type=tipo, headers={
-            "Content-Disposition": f'attachment; filename="DT_{id_trabajo[:8]}.{formato}"'})
+        dt = c.revision.almacen.cargar(id_trabajo)
+        nombre = f"DT_{nombre_archivo(dt.nombre)}_v{dt.version}" if dt else f"DT_{id_trabajo[:8]}"
+        return Response(datos, media_type=tipo, headers=_adjunto(f"{nombre}.{formato}"))
+
+    # ---------- entrega ----------
+    def _dt(id_trabajo: str):
+        dt = c.revision.almacen.cargar(id_trabajo)
+        if dt is None:
+            raise HTTPException(404, "DT no disponible")
+        return dt
+
+    @app.get("/dts/{id_trabajo}/paquete.zip", dependencies=[Depends(autenticar)], tags=["entrega"])
+    def paquete(id_trabajo: str):
+        """Paquete de entrega: DT (Word, MD, JSON), diagramas (SVG, PNG, Mermaid), presentación (PPTX),
+        trazabilidad (CSV), auditoría, informe de revisión final y manifiesto SHA-256."""
+        p = c.entrega.paquete(id_trabajo, _dt(id_trabajo))
+        return Response(p.contenido, media_type="application/zip", headers=_adjunto(p.nombre))
+
+    @app.get("/dts/{id_trabajo}/diagramas/{clave}.{formato}", dependencies=[Depends(autenticar)], tags=["entrega"])
+    def diagrama(id_trabajo: str, clave: Literal["contexto", "componentes", "despliegue"],
+                 formato: Literal["svg", "png", "mmd"], descargar: bool = False):
+        dt = _dt(id_trabajo)
+        r = c.entrega.diagrama(dt, clave, formato)
+        if r is None:
+            raise HTTPException(404, "Diagrama no disponible")
+        cab = _adjunto(f"{clave}_{nombre_archivo(dt.nombre)}.{formato}") if descargar else {}
+        return Response(r[0], media_type=r[1], headers=cab)
 
     # ---------- revisión ----------
     dep = [Depends(autenticar)]

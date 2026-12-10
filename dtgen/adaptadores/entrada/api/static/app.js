@@ -5,7 +5,8 @@ const $ = (s) => document.querySelector(s);
 const PASOS = ["Extrayendo requerimientos", "Clasificando contexto", "Tomando decisiones de arquitectura",
   "Diseñando componentes y verificando trazabilidad", "Detectando preguntas abiertas", "Redactando resumen ejecutivo"];
 const TABS = [["resumen", "Resumen"], ["requerimientos", "Requerimientos"], ["arquitectura", "Arquitectura"],
-  ["operacion", "Seguridad y operación"], ["verificacion", "Verificación"], ["preguntas", "Preguntas"], ["historial", "Historial"]];
+  ["operacion", "Seguridad y operación"], ["verificacion", "Verificación"], ["preguntas", "Preguntas"], ["historial", "Historial"],
+  ["entrega", "Entrega final"]];
 const PUERTA_TAB = { requerimientos: "requerimientos", por_confirmar: "verificacion", trazabilidad: "requerimientos",
   alertas: "verificacion", decisiones: "arquitectura", preguntas: "preguntas", controles: "operacion" };
 const SEV = { alta: "chip-mal", media: "chip-aviso", baja: "chip-info" };
@@ -90,13 +91,19 @@ async function mutar(metodo, sub, cuerpo = {}, ok = "Guardado") {
   }
 }
 
-async function descargar(formato) {
+const descargar = (formato) => descargarRuta(`/dts/${st.id}/resultado.${formato}`);
+
+/* Descarga con cabeceras (API key / autor); el nombre lo decide el servidor (Content-Disposition). */
+async function descargarRuta(ruta, aviso_ = null) {
   try {
-    const r = await api("GET", `/dts/${st.id}/resultado.${formato}`, undefined, true);
+    if (aviso_) aviso(aviso_);
+    const r = await api("GET", ruta, undefined, true);
+    const cd = r.headers.get("Content-Disposition") || "";
+    const m = cd.match(/filename\*=UTF-8'([^;]+)/i) || cd.match(/filename="([^"]+)"/i);
+    const nombre = m ? decodeURIComponent(m[1]) : ruta.split("/").pop();
     const url = URL.createObjectURL(await r.blob());
-    const nombre = (st.vista?.dt.nombre || "DT").replace(/[^\p{L}\p{N}]+/gu, "_").slice(0, 60);
-    h("a", { href: url, download: `DT_${nombre}_v${st.vista?.dt.version || 1}.${formato}` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    h("a", { href: url, download: nombre }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   } catch (e) { aviso(e.message, "error"); }
 }
 
@@ -254,15 +261,17 @@ function renderDT() {
       h("div", { class: "fila" }, editable ? chip("En revisión", "chip-aviso") : chip("✔ Aprobado", "chip-ok"),
         chip(`Versión ${dt.version}`), chip(`Confianza IA ${conf}/100`, conf >= 80 ? "chip-ok" : conf >= 50 ? "chip-aviso" : "chip-mal"),
         h("span", { class: "tenue" }, `Generado ${dt.fecha}`))),
-    h("div", { class: "fila" }, ["docx", "md", "json", "jsonl"].map((f) =>
-      h("button", { class: "btn btn-peq", onclick: () => descargar(f), title: f === "jsonl" ? "Auditoría de llamadas al LLM" : "" },
-        { docx: "⬇ Word", md: "⬇ Markdown", json: "⬇ JSON", jsonl: "⬇ Auditoría" }[f]))));
+    h("div", { class: "fila" },
+      h("button", { class: "btn btn-peq btn-primario", onclick: () => { st.tab = "entrega"; renderDT(); } }, "📦 Entrega final"),
+      ["docx", "pptx", "md"].map((f) =>
+        h("button", { class: "btn btn-peq", onclick: () => descargar(f) },
+          { docx: "⬇ Word", pptx: "⬇ Presentación", md: "⬇ Markdown" }[f]))));
   const tabs = h("div", { class: "tabs", role: "tablist" }, TABS.map(([k, t]) =>
     h("button", { class: `tab ${st.tab === k ? "activa" : ""}`, role: "tab", "aria-selected": String(st.tab === k),
       onclick: () => { st.tab = k; history.replaceState(null, "", `#/dt/${st.id}/${k}`); renderDT(); } },
       t, cont[k] ? h("span", { class: "contador" }, cont[k]) : null)));
   const vistaTab = { resumen: tabResumen, requerimientos: tabReqs, arquitectura: tabArq, operacion: tabOperacion,
-    verificacion: tabVerificacion, preguntas: tabPreguntas, historial: tabHistorial }[st.tab] || tabResumen;
+    verificacion: tabVerificacion, preguntas: tabPreguntas, historial: tabHistorial, entrega: tabEntrega }[st.tab] || tabResumen;
   $("#principal").replaceChildren(cab, h("div", { class: "dt-grid" },
     h("div", {}, tabs, vistaTab(dt, editable)), panelPuertas(v, editable)));
 }
@@ -282,7 +291,11 @@ function panelPuertas(v, editable) {
       ? h("button", { class: "btn btn-ok btn-bloque", disabled: !v.aprobable, title: v.aprobable ? "" : "Resuelve las puertas en rojo",
         onclick: async () => {
           if (await dialogo("Aprobar diseño técnico", [h("p", {}, "El DT quedará bloqueado y registrado como aprobado por ",
-            h("b", {}, localStorage.getItem("dt-autor") || "—"), ". ¿Continuar?")], "Aprobar")) mutar("POST", "/aprobar", {}, "DT aprobado ✔");
+            h("b", {}, localStorage.getItem("dt-autor") || "—"), ". ¿Continuar?")], "Aprobar")
+            && await mutar("POST", "/aprobar", {}, "DT aprobado ✔ Ya puedes descargar el paquete de entrega")) {
+            st.tab = "entrega";
+            renderDT();
+          }
         } }, v.aprobable ? "Aprobar DT" : "Aprobar (bloqueado)")
       : h("button", { class: "btn btn-bloque", onclick: async () => {
         if (await dialogo("Reabrir DT", [h("p", {}, "Volverá a estado 'en revisión' y se podrá editar. Queda registrado en el historial.")], "Reabrir"))
@@ -480,6 +493,110 @@ function tabHistorial(dt) {
         h("tbody", {}, dt.traza_llm.map((t) => h("tr", {}, h("td", {}, t.tarea), h("td", {}, t.modelo),
           h("td", {}, t.intentos > 1 ? chip(t.intentos, "chip-aviso") : t.intentos), h("td", {}, t.segundos),
           h("td", {}, t.estado === "ok" ? chip("ok", "chip-ok") : chip("fallo", "chip-mal"))))))));
+}
+
+/* ---------- entrega final: revisión de todo + paquete para presentar ---------- */
+const DIAGRAMAS = [["contexto", "Contexto (C4 nivel 1)", "Quién usa la solución y con qué sistemas se integra"],
+  ["componentes", "Componentes", "Frontends, servicios, datos e integraciones"],
+  ["despliegue", "Despliegue", "Pipeline CI/CD, ambientes y estrategia de salida a producción"]];
+const vistasPrevias = new Map(); // "id:version:clave" -> URL blob (se reutiliza mientras no cambie la versión)
+
+function aprobacion(dt) {
+  if (dt.estado !== "aprobado") return null;
+  return [...dt.historial].reverse().find((x) => String(x.accion).toUpperCase().includes("APROBADO")) || {};
+}
+
+function tabEntrega(dt) {
+  const v = st.vista, ap = aprobacion(dt);
+  const pendientes = v.puertas.filter((p) => !p.ok);
+  const L = dt.reglas.listas, V = dt.reglas.valores, val = (k) => (V[k] ? V[k].valor : null);
+  const cuenta = (estado) => dt.preguntas.filter((p) => p.estado === estado).length;
+  const ia = dt.decisiones.filter((d) => d.origen !== "arquitecto").length;
+
+  const estado = ap
+    ? tarjeta(h("div", { class: "fila" }, h("span", { class: "sello ok" }, "✔"), h("div", {},
+      h("h2", {}, "Listo para presentar"),
+      h("p", {}, `Aprobado por `, h("b", {}, ap.autor || "—"), ` el ${fecha(ap.fecha)} · versión ${dt.version}. `,
+        "Los archivos llevan esta versión y un manifiesto SHA-256 para comprobar que no se alteraron."))))
+    : tarjeta(h("div", { class: "fila" }, h("span", { class: "sello aviso" }, "!"), h("div", {},
+      h("h2", {}, `Borrador: faltan ${pendientes.length} de ${v.puertas.length} puertas`),
+      h("p", {}, "Puedes descargar todo para revisarlo, pero cada archivo saldrá marcado como BORRADOR. ",
+        "Aprueba el DT para generar la versión final."),
+      h("div", { class: "fila" }, pendientes.map((p) => h("button", { class: "btn btn-peq",
+        onclick: () => { st.tab = PUERTA_TAB[p.clave] || "resumen"; renderDT(); } }, `Resolver: ${p.nombre}`))))));
+
+  // Revisión final: todo lo que contiene el DT en una lista verificable, con acceso directo a cada sección
+  const fila = (ok, titulo, detalle, tab) => h("div", { class: `revision-fila ${ok ? "ok" : "no"}`, role: "button", tabindex: 0,
+    onclick: () => { st.tab = tab; renderDT(); }, onkeydown: (e) => { if (e.key === "Enter") { st.tab = tab; renderDT(); } } },
+  h("span", { class: "ic" }, ok ? "✓" : "!"), h("div", {}, h("b", {}, titulo), h("small", {}, detalle)), h("span", { class: "ir" }, "›"));
+  const p = Object.fromEntries(v.puertas.map((x) => [x.clave, x.ok]));
+  const revision = tarjeta(h("h2", {}, "Revisión final"),
+    h("p", { class: "tenue" }, "Repasa cada punto antes de presentar. Haz clic en uno para ir a su sección."),
+    fila(p.requerimientos && p.por_confirmar, `Requerimientos: ${dt.requerimientos.length} verificados contra el documento`,
+      `${dt.requerimientos.filter((r) => r.origen === "arquitecto").length} agregados por arquitectura · ${dt.por_confirmar.length} dudosos sin resolver`, "requerimientos"),
+    fila(p.trazabilidad, `Trazabilidad: ${dt.requerimientos.length - dt.sin_cubrir.length}/${dt.requerimientos.length} cubiertos`,
+      dt.sin_cubrir.length ? `Sin cubrir: ${dt.sin_cubrir.join(", ")}` : `${dt.componentes.length} componentes`, "requerimientos"),
+    fila(p.decisiones, `Decisiones de arquitectura: ${dt.decisiones.filter((d) => d.revisada).length}/${dt.decisiones.length} revisadas`,
+      dt.decisiones.map((d) => `${d.clave.replace(/_/g, " ")}: ${d.opcion.replace(/_/g, " ")}`).join(" · ") + ` (${dt.decisiones.length - ia} cambiadas por arquitectura)`, "arquitectura"),
+    fila(p.controles, `Seguridad: ${(L.seguridad || []).length} controles obligatorios`,
+      `Plataforma: ${val("plataforma_base") || "—"} · Deploy: ${val("estrategia_deploy") || "—"} · RTO/RPO: ${val("rto") || "—"}/${val("rpo") || "—"}`, "operacion"),
+    fila(p.alertas, `Verificación: ${dt.alertas.filter((a) => a.resuelta).length}/${dt.alertas.length} alertas resueltas`,
+      `Índice de confianza de la IA: ${dt.confianza}/100`, "verificacion"),
+    fila(p.preguntas, `Preguntas de negocio: ${cuenta("respondida")} respondidas · ${cuenta("diferida")} diferidas · ${cuenta("abierta")} abiertas`,
+      cuenta("diferida") ? "Las diferidas se listan como pendientes en la presentación y en el LEEME" : "Nada pendiente con negocio", "preguntas"),
+    fila(!!ap, ap ? `Aprobado por ${ap.autor || "—"}` : "Aprobación pendiente", ap ? fecha(ap.fecha) : "Se habilita cuando pasan todas las puertas", "historial"));
+
+  // Diagramas con vista previa y descargas
+  const diagramas = tarjeta(h("h2", {}, "Diagramas"),
+    h("p", { class: "tenue" }, "Generados por código desde el DT: siempre coinciden con lo aprobado. SVG para editar o escalar, PNG para documentos, Mermaid para wikis."),
+    h("div", { class: "galeria" }, DIAGRAMAS.map(([clave, titulo, desc]) => {
+      const img = h("img", { alt: `Diagrama de ${titulo}`, class: "previa" });
+      cargarPrevia(img, clave);
+      return h("figure", { class: "diagrama-tarjeta" },
+        h("button", { class: "previa-marco", title: "Ver en grande", onclick: () => ampliar(img.src, titulo) }, img),
+        h("figcaption", {}, h("b", {}, titulo), h("small", { class: "tenue" }, desc),
+          h("div", { class: "fila" }, ["svg", "png", "mmd"].map((f) => h("button", { class: "btn btn-peq",
+            onclick: () => descargarRuta(`/dts/${st.id}/diagramas/${clave}.${f}?descargar=true`) },
+          f === "mmd" ? "Mermaid" : f.toUpperCase())))));
+    })));
+
+  // Entregables
+  const entregable = (icono, titulo, desc, accion, primario = false) => h("div", { class: `entregable ${primario ? "principal" : ""}` },
+    h("span", { class: "icono" }, icono), h("div", {}, h("b", {}, titulo), h("small", { class: "tenue" }, desc)),
+    h("button", { class: `btn ${primario ? "btn-primario" : ""}`, onclick: accion }, "Descargar"));
+  const entregables = tarjeta(h("h2", {}, "Entregables"),
+    entregable("📦", "Paquete de entrega completo (.zip)",
+      "Todo lo de abajo organizado en carpetas + informe de revisión final (LEEME) + manifiesto SHA-256 + trazabilidad en Excel (CSV) + auditoría de la IA",
+      () => descargarRuta(`/dts/${st.id}/paquete.zip`, "Preparando el paquete…"), true),
+    entregable("📊", "Presentación ejecutiva (PowerPoint)", "12 diapositivas: alcance, contexto, decisiones, arquitectura, seguridad, despliegue, calidad y pendientes",
+      () => descargarRuta(`/dts/${st.id}/resultado.pptx`, "Generando la presentación…")),
+    entregable("📄", "Diseño técnico (Word)", "Documento completo con diagramas, para circular y firmar", () => descargar("docx")),
+    entregable("📝", "Diseño técnico (Markdown)", "Para el repositorio o la wiki; diagramas en Mermaid", () => descargar("md")),
+    entregable("🧾", "Datos y auditoría (JSON / JSONL)", "DT estructurado y cada llamada a la IA (prompts y respuestas)",
+      () => { descargar("json"); descargar("jsonl"); }));
+
+  return h("div", {}, estado, revision, diagramas, entregables);
+}
+
+async function cargarPrevia(img, clave) {
+  const k = `${st.id}:${st.vista.dt.version}:${clave}`;
+  if (!vistasPrevias.has(k)) {
+    try {
+      const r = await api("GET", `/dts/${st.id}/diagramas/${clave}.svg`, undefined, true);
+      vistasPrevias.set(k, URL.createObjectURL(await r.blob()));
+    } catch (e) { img.alt = `No se pudo cargar: ${e.message}`; return; }
+  }
+  img.src = vistasPrevias.get(k);
+}
+
+function ampliar(src, titulo) {
+  if (!src) return;
+  const d = $("#dlg");
+  d.classList.add("dlg-ancho");
+  $("#dlg-form").replaceChildren(h("h3", {}, titulo), h("div", { class: "ampliado" }, h("img", { src, alt: titulo })),
+    h("menu", {}, h("button", { class: "btn btn-primario", value: "ok" }, "Cerrar")));
+  d.onclose = () => d.classList.remove("dlg-ancho");
+  d.showModal();
 }
 
 /* ---------- diagrama SVG (a partir del Mermaid generado por el dominio) ---------- */

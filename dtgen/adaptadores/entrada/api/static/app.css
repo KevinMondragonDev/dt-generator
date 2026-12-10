@@ -131,3 +131,27 @@ dialog::backdrop { background: rgba(10,15,30,.45); }
 
 @media (max-width: 1100px) { .dt-grid { grid-template-columns: minmax(0, 1fr); } .puertas { position: static; } }
 @media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } .lateral { position: static; height: auto; max-height: 40vh; } .barra .usuario input { width: 100px; } .principal { padding: 16px 14px 60px; } .barra { flex-wrap: wrap; } }
+
+/* entrega final */
+.sello { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; font-weight: 700; color: #fff; margin-right: 6px; }
+.sello.ok { background: var(--ok); } .sello.aviso { background: var(--aviso); }
+.revision-fila { display: flex; gap: 12px; align-items: center; padding: 10px 8px; border-bottom: 1px solid #eef0f5; cursor: pointer; border-radius: 8px; }
+.revision-fila:hover { background: var(--fondo); }
+.revision-fila .ic { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: #fff; }
+.revision-fila.ok .ic { background: var(--ok); } .revision-fila.no .ic { background: var(--mal); }
+.revision-fila small { display: block; color: var(--tenue); }
+.revision-fila > div { flex: 1; min-width: 0; }
+.revision-fila .ir { color: var(--tenue); font-size: 20px; }
+.galeria { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.diagrama-tarjeta { margin: 0; border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; display: flex; flex-direction: column; }
+.previa-marco { border: 0; padding: 10px; background: #fbfcff; cursor: zoom-in; height: 170px; display: grid; place-items: center; border-bottom: 1px solid var(--borde); }
+.previa { max-width: 100%; max-height: 150px; }
+.diagrama-tarjeta figcaption { padding: 10px 12px; display: grid; gap: 6px; }
+.entregable { display: flex; gap: 14px; align-items: center; padding: 12px 10px; border-bottom: 1px solid #eef0f5; }
+.entregable > div { flex: 1; min-width: 0; }
+.entregable small { display: block; }
+.entregable .icono { font-size: 24px; width: 34px; text-align: center; }
+.entregable.principal { background: var(--info-f); border: 1px solid #c9d6ff; border-radius: var(--radio); margin-bottom: 6px; }
+dialog.dlg-ancho { width: min(1200px, 96vw); }
+.ampliado { overflow: auto; max-height: 75vh; border: 1px solid var(--borde); border-radius: 8px; background: #fff; }
+.ampliado img { display: block; min-width: 100%; }

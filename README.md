@@ -144,6 +144,9 @@ pequeña:** ahorras ~1.2 GB de RAM (bge-m3) y un contenedor.
   ella. Una cifra o un tema inventado sigue descartándose.
 - **IDs no son cifras:** "RNF-03" daba un falso positivo de cifra inventada ("03").
 - **Cifras en preguntas:** se detectó "25x7" (el documento dice 24x7) y ahora genera una alerta.
+- **Normativas no son sistemas:** el modelo listó "ley de protección de datos personales" como sistema externo
+  con el que integrarse. Ahora las leyes y normas (ley, reglamento, PCI DSS, ISO 27001, GDPR…) se quitan de las
+  integraciones con una alerta, porque se cumplen con controles de seguridad.
 - **RNF transversales:** en CPU el modelo solo cubrió los RF. Ahora el prompt lo pide explícitamente y, como
   respaldo, los RNF faltantes se asignan a "Plataforma y controles transversales" con una alerta media que una
   persona debe confirmar. Los RF sin cubrir siguen bloqueando la aprobación.
@@ -170,6 +173,37 @@ fallas no puede aprobarse**. La IA genera un borrador en estado `en_revision`, y
 - Un DT `aprobado` queda bloqueado. Para editarlo hay que **reabrirlo**, y la reapertura queda registrada.
 - Exporta a **Word (DOCX)**, Markdown, JSON y la auditoría completa de llamadas al LLM.
 
+## Entrega final: revisión de todo y paquete para presentar
+
+Cuando el DT está listo, la pestaña **Entrega final** (o el botón 📦) reúne todo:
+
+1. **Revisión final:** una lista verificable de todo el DT. Incluye requerimientos y trazabilidad, decisiones
+   (cuáles cambió arquitectura), controles de seguridad, plataforma, deploy, RTO/RPO, alertas resueltas,
+   preguntas respondidas o diferidas, y quién aprobó y cuándo. Cada punto lleva a su sección. Si falta algo, el
+   paquete se puede descargar igual para revisarlo, pero todo sale marcado como **BORRADOR**.
+2. **Diagramas** con vista previa y descarga en SVG, PNG y Mermaid:
+   - **Contexto (C4 nivel 1):** personas → solución → sistemas externos.
+   - **Componentes:** frontends, servicios, datos e integraciones.
+   - **Despliegue:** repositorio → CI/CD → ambientes, con la estrategia de salida a producción.
+
+   Los genera el código a partir del DT, nunca la IA, así que siempre coinciden con lo aprobado. Si un
+   arquitecto cambia algo, se redibujan.
+3. **Entregables:**
+
+| Archivo | Contenido |
+|---|---|
+| **Paquete `.zip`** | Todo lo de abajo en carpetas + `LEEME.md` (informe de revisión final) + `MANIFIESTO.sha256` |
+| Presentación `.pptx` | 12 diapositivas: portada con la aprobación, resumen, alcance, contexto, requerimientos, decisiones, arquitectura, seguridad, despliegue, calidad, pendientes y próximos pasos |
+| DT `.docx` | Documento completo con los 3 diagramas incrustados |
+| DT `.md` / `.json` | Para el repositorio o la wiki (diagramas en Mermaid) y para integraciones |
+| `04_Trazabilidad/*.csv` | Requerimientos, componentes y controles, listos para Excel |
+| `05_Auditoria/` | Cada llamada a la IA (prompts y respuestas) y el historial de cambios con autor |
+
+El manifiesto permite demostrar que nada cambió después de la aprobación:
+`sha256sum -c MANIFIESTO.sha256`.
+
+Endpoints: `GET /dts/{id}/paquete.zip`, `GET /dts/{id}/resultado.{docx,pptx,md,json,jsonl}`,
+`GET /dts/{id}/diagramas/{contexto|componentes|despliegue}.{svg|png|mmd}`.
 ## Interfaz web
 
 Está en `http://localhost:8000`. Es una SPA sin dependencias que cumple una CSP estricta. Funciones:

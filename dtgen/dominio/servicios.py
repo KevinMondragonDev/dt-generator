@@ -1,10 +1,10 @@
 """Servicios de dominio: reglas de negocio puras y deterministas."""
-import re
 from typing import Any
 
 from .modelos import (Alcance, Componente, ItemRegla, Regla, Requerimiento, ResultadoReglas,
                       TipoRequerimiento)
-from .texto import similares, tokens
+from .diagramas import diagrama_componentes
+from .texto import similares
 
 
 # ---------- Requerimientos ----------
@@ -76,49 +76,8 @@ def no_cubiertos(reqs: list[Requerimiento], comps: list[Componente]) -> list[str
 
 # ---------- Diagrama ----------
 def diagrama_mermaid(alcance: Alcance, comps: list[Componente]) -> str:
-    """Diagrama de contenedores generado por código según el tipo de componente.
-
-    Sin IA: nunca tiene errores de sintaxis. Conexiones por convención:
-    actor -> frontend -> backend -> datos/colas/integraciones -> sistemas externos.
-    """
-    def nid(s: str) -> str:
-        return re.sub(r"\W", "_", s)
-
-    def de_tipo(*tipos: str) -> list[Componente]:
-        return [c for c in comps if c.tipo in tipos]
-
-    lineas = ["flowchart LR"]
-    lineas += [f'  {nid("act_" + a)}(["👤 {a}"])' for a in alcance.actores]
-    formas = {"base_datos": '[("{}")]', "cola_mensajes": '[["{}"]]'}
-    lineas += [f"  {nid(c.nombre)}" + formas.get(c.tipo, '["{}"]').format(c.nombre) for c in comps]
-    lineas += [f'  {nid("ext_" + e)}{{{{"{e}"}}}}' for e in alcance.integraciones]
-
-    fronts = de_tipo("frontend")
-    backs = de_tipo("backend")
-    procesos = de_tipo("batch", "otro")
-    soporte = de_tipo("base_datos", "cola_mensajes")
-    integraciones = de_tipo("integracion")
-    entrada = fronts or backs[:1]
-    for a in alcance.actores:
-        if entrada:  # cada actor entra por el frontend más afín (p. ej. Analista -> Backoffice)
-            f = max(entrada, key=lambda c: _afinidad(a, c.nombre + " " + c.responsabilidad))
-            lineas.append(f"  {nid('act_' + a)} --> {nid(f.nombre)}")
-    for f in fronts:
-        for b in backs:
-            lineas.append(f"  {nid(f.nombre)} --> {nid(b.nombre)}")
-    for b in backs:
-        for d in soporte + integraciones:
-            lineas.append(f"  {nid(b.nombre)} --> {nid(d.nombre)}")
-    for p in procesos:
-        for d in de_tipo("cola_mensajes"):
-            lineas.append(f"  {nid(d.nombre)} --> {nid(p.nombre)}")
-    # Cada integración se une al sistema externo con el que comparte más palabras
-    for i in integraciones:
-        destino = max(alcance.integraciones, key=lambda e: _afinidad(i.nombre + " " + i.responsabilidad, e), default=None)
-        if destino:
-            lineas.append(f"  {nid(i.nombre)} -.-> {nid('ext_' + destino)}")
-    return "\n".join(dict.fromkeys(lineas))
-
+    """Diagrama de componentes en Mermaid, generado por código (ver dominio/diagramas.py)."""
+    return diagrama_componentes(alcance, comps).a_mermaid()
 
 def _afinidad(a: str, b: str) -> int:
     return len(set(tokens(a)) & set(tokens(b)))

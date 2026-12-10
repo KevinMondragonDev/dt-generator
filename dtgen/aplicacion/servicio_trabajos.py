@@ -51,7 +51,7 @@ class AlmacenDT:
         self.repo.guardar_archivo(t.id, ARCHIVO_JSON,
                                   json.dumps(dt.a_dict(), ensure_ascii=False, indent=2).encode("utf-8"))
         for ext, exp in self.exportadores.items():
-            if ext != "docx":  # docx se genera bajo demanda (más costoso)
+            if not getattr(exp, "bajo_demanda", False):  # docx/pptx se generan al descargar (más costosos)
                 self.repo.guardar_archivo(t.id, f"dt.{ext}", exp.exportar(dt))
         t.estado_dt, t.version, t.confianza = dt.estado, dt.version, dt.confianza
         t.alertas_abiertas = sum(1 for a in dt.alertas if not a.resuelta)
@@ -70,7 +70,7 @@ class AlmacenDT:
         exp = self.exportadores.get(formato)
         if not exp:
             return None
-        if formato == "docx":
+        if getattr(exp, "bajo_demanda", False):
             dt = self.cargar(id_trabajo)
             return (exp.exportar(dt), exp.tipo_mime) if dt else None
         datos = self.repo.leer_archivo(id_trabajo, f"dt.{formato}")

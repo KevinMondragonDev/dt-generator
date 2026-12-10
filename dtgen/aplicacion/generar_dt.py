@@ -20,7 +20,7 @@ from dtgen.dominio.servicios import (MotorReglas, consolidar_requerimientos, dia
 from dtgen.dominio.texto import fragmentar, unicos
 from dtgen.dominio.verificacion import (Alerta, cifras_no_respaldadas, cita_respaldada, corregir_contexto,
                                         cobertura, ids_citados, indice_confianza,
-                                        requerimiento_respaldado)
+                                        es_normativa, requerimiento_respaldado)
 
 from . import esquemas as E
 from .puertos import ModeloChat, Recuperador, RepositorioConocimiento
@@ -158,8 +158,14 @@ class GenerarDisenoTecnico:
                     alertas.append(Alerta("alcance", "baja", f"{tipo} «{it}» no aparece en el documento; se descartó"))
             return ok
 
-        alcance = Alcance(respaldados(actores, "Actor"), respaldados(entidades, "Entidad"),
-                          respaldados(integraciones, "Integración"))
+        sistemas = []
+        for it in respaldados(integraciones, "Integración"):
+            if es_normativa(it):  # una ley o norma no es un sistema con el que integrarse
+                alertas.append(Alerta("alcance", "baja", f"«{it}» es una normativa, no un sistema externo: "
+                                      "se quitó de las integraciones (la cubren los controles de seguridad)"))
+            else:
+                sistemas.append(it)
+        alcance = Alcance(respaldados(actores, "Actor"), respaldados(entidades, "Entidad"), sistemas)
         return consolidar_requerimientos(extraidos), alcance, unicos(por_confirmar)
 
     def _clasificar(self, llm, reqs) -> Contexto:

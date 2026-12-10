@@ -54,6 +54,16 @@ def cifras_no_respaldadas(texto: str, fuente: str) -> list[str]:
     return [n for n in dict.fromkeys(numeros(texto)) if len(plano(n)) >= 2 and plano(n) not in en_fuente]
 
 
+_NORMATIVA = re.compile(
+    r"^\s*(la\s+|el\s+)?(ley|norma|normativa|reglamento|regulaci[oó]n|decreto|circular|cumplimiento|"
+    r"pci[\s-]?dss|iso\s?\d+|gdpr|rgpd|lopd|sox)\b", re.IGNORECASE)
+
+
+def es_normativa(texto: str) -> bool:
+    """Leyes, normas y regulaciones: se cumplen con controles, no se integran como sistemas."""
+    return bool(_NORMATIVA.match(texto))
+
+
 def requerimiento_respaldado(descripcion: str, cita: str, fuente: str) -> bool:
     """Grounding de un requerimiento extraído.
 

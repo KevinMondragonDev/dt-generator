@@ -12,8 +12,11 @@ from dtgen.adaptadores.salida.llm.openai_compatible import OpenAICompatibleChat
 from dtgen.adaptadores.salida.llm.simulado import ChatSimulado
 from dtgen.adaptadores.salida.recuperacion.bm25 import RecuperadorBM25
 from dtgen.adaptadores.salida.recuperacion.qdrant import RecuperadorQdrant
+from dtgen.adaptadores.salida.render.diagramas import RenderDiagramas
 from dtgen.adaptadores.salida.render.docx import ExportadorDocx
 from dtgen.adaptadores.salida.render.markdown import ExportadorMarkdown
+from dtgen.adaptadores.salida.render.pptx import ExportadorPptx
+from dtgen.aplicacion.entrega import ServicioEntrega
 from dtgen.aplicacion.generar_dt import ConfigGeneracion, GenerarDisenoTecnico
 from dtgen.aplicacion.puertos import ModeloChat, Recuperador
 from dtgen.aplicacion.servicio_revision import ServicioRevision
@@ -30,6 +33,7 @@ class Contenedor:
     trabajos: ServicioTrabajos
     revision: ServicioRevision
     cola: ColaLocal | ColaRedis
+    entrega: ServicioEntrega | None = None
 
     def preparar(self, intentos: int = 30, espera: float = 5) -> None:
         """Indexa el conocimiento. Si el RAG semántico no responde, cae a BM25 para no bloquear."""
@@ -73,7 +77,9 @@ def construir(ajustes: Ajustes | None = None) -> Contenedor:
                                 chunk_chars=a.chunk_chars, rag_top_k=a.rag_top_k),
     )
     repo = RepositorioTrabajosFS(a.datos_dir)
-    almacen = AlmacenDT(repo, [ExportadorMarkdown(), ExportadorDocx()])
+    render = RenderDiagramas()
+    exportadores = [ExportadorMarkdown(), ExportadorDocx(render), ExportadorPptx(render)]
+    almacen = AlmacenDT(repo, exportadores)
     if a.cola == "redis":
         cola = ColaRedis(a.redis_url)
     elif a.cola == "local":
@@ -84,4 +90,5 @@ def construir(ajustes: Ajustes | None = None) -> Contenedor:
                                 max_bytes=a.max_mb * 1024 * 1024)
     if isinstance(cola, ColaLocal):
         cola.procesar = trabajos.procesar
-    return Contenedor(a, generador, trabajos, ServicioRevision(almacen, conocimiento), cola)
+    entrega = ServicioEntrega(almacen, render, {e.extension: e for e in exportadores})
+    return Contenedor(a, generador, trabajos, ServicioRevision(almacen, conocimiento), cola, entrega)

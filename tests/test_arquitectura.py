@@ -8,8 +8,9 @@ PAQUETE = Path(__file__).resolve().parent.parent / "dtgen"
 
 PROHIBIDOS = {
     "dominio": ("dtgen.aplicacion", "dtgen.adaptadores", "dtgen.contenedor", "dtgen.config",
-                "pydantic", "fastapi", "httpx", "yaml", "jinja2"),
-    "aplicacion": ("dtgen.adaptadores", "dtgen.contenedor", "dtgen.config", "fastapi", "httpx", "yaml", "jinja2"),
+                "pydantic", "fastapi", "httpx", "yaml", "jinja2", "PIL", "pptx", "docx"),
+    "aplicacion": ("dtgen.adaptadores", "dtgen.contenedor", "dtgen.config", "fastapi", "httpx", "yaml", "jinja2",
+                   "PIL", "pptx", "docx"),
 }
 
 

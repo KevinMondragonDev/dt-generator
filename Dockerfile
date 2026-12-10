@@ -6,6 +6,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DTGEN_DATOS_DIR=/data \
     DTGEN_CONOCIMIENTO_DIR=/app/conocimiento
 
+# Fuente con tildes y ñ para los diagramas PNG, el Word y la presentación
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt

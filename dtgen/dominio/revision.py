@@ -204,3 +204,13 @@ def reabrir(dt: DisenoTecnico) -> None:
     if dt.estado != EstadoDT.APROBADO.value:
         raise ErrorRevision("Solo se puede reabrir un DT aprobado")
     dt.estado = EstadoDT.EN_REVISION.value
+
+
+def datos_aprobacion(dt: DisenoTecnico) -> dict | None:
+    """Quién aprobó, cuándo y en qué versión (la última aprobación vigente), o None si no está aprobado."""
+    if dt.estado != EstadoDT.APROBADO.value:
+        return None
+    for h in reversed(dt.historial):
+        if "APROBADO" in str(h.get("accion", "")).upper():
+            return {"autor": h.get("autor", "—"), "fecha": h.get("fecha", ""), "version": h.get("version", dt.version)}
+    return {"autor": "—", "fecha": "", "version": dt.version}
