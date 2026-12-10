@@ -1,0 +1,154 @@
+# Diseño Técnico: {{ nombre }}
+
+| Campo | Valor |
+|---|---|
+| Fecha | {{ fecha }} |
+| Estado | {% if estado == "aprobado" %}**APROBADO**{% else %}**EN REVISIÓN: borrador, no aprobado**{% endif %} · versión {{ version }} |
+| Requerimientos | {{ requerimientos | length }} ({{ requerimientos | selectattr("tipo", "equalto", "funcional") | list | length }} funcionales) |
+| Índice de confianza | **{{ confianza }}/100** ({{ alertas | length }} alerta(s) de verificación; ver sección 13) |
+
+## 1. Resumen ejecutivo
+{{ resumen }}
+
+## 2. Alcance
+- **Actores:** {{ alcance.actores | join(", ") or "—" }}
+- **Entidades de negocio:** {{ alcance.entidades | join(", ") or "—" }}
+- **Integraciones externas:** {{ alcance.integraciones | join(", ") or "—" }}
+
+```mermaid
+{{ diagrama_contexto }}
+```
+
+## 3. Requerimientos
+| ID | Tipo | Descripción |
+|---|---|---|
+{% for r in requerimientos %}
+| {{ r.id }} | {{ "Funcional" if r.tipo == "funcional" else "No funcional" }} | {{ r.descripcion | celda }} |
+{% endfor %}
+
+## 4. Clasificación de la solución
+| Atributo | Valor |
+|---|---|
+| Datos personales (PII) | {{ "Sí" if contexto.contiene_pii else "No" }} |
+| Datos financieros | {{ "Sí" if contexto.datos_financieros else "No" }} |
+| Exposición | {{ contexto.exposicion }} |
+| Criticidad | {{ contexto.criticidad }} |
+| Usuarios concurrentes (pico) | {{ contexto.usuarios_concurrentes }} |
+
+> {{ contexto.justificacion }}
+
+## 5. Decisiones de arquitectura (ADR)
+{% for d in decisiones %}
+### ADR-{{ loop.index }}: {{ d.pregunta }}
+- **Decisión:** `{{ d.opcion }}`
+- **Justificación:** {{ d.justificacion }}
+- **Origen:** {{ "Arquitecto" if d.origen == "arquitecto" else ("IA, confirmada por arquitectura" if d.revisada else "IA, pendiente de revisión") }}
+
+{% endfor %}
+## 6. Arquitectura de componentes
+```mermaid
+{{ diagrama }}
+```
+
+| Componente | Tipo | Responsabilidad |
+|---|---|---|
+{% for c in componentes %}
+| {{ c.nombre }} | {{ c.tipo }} | {{ c.responsabilidad | celda }} |
+{% endfor %}
+
+## 7. Matriz de trazabilidad
+| Requerimiento | Componentes |
+|---|---|
+{% for rid, cs in trazabilidad.items() %}
+| {{ rid }} | {{ cs | join(", ") if cs else "⚠️ **SIN CUBRIR**" }} |
+{% endfor %}
+
+## 8. Seguridad
+| Control | Origen (regla) |
+|---|---|
+{% for x in reglas.listas.seguridad %}
+| {{ x.valor }} | {{ x.regla }} |
+{% endfor %}
+
+## 9. Plataforma
+- **Plataforma base:** {{ v.get("plataforma_base", "Por definir") }}{% if "plataforma_base" in origen %} _({{ origen.plataforma_base }})_{% endif %}
+
+{% for x in reglas.listas.plataforma %}
+- {{ x.valor }} _({{ x.regla }})_
+{% endfor %}
+
+## 10. Deploy y ambientes
+- **Estrategia de despliegue:** `{{ v.get("estrategia_deploy", "por definir") }}`{% if "estrategia_deploy" in origen %} _({{ origen.estrategia_deploy }})_{% endif %}
+
+- **Ambientes:** {{ v.get("ambientes", []) | join(" → ") }}
+{% for x in reglas.listas.deploy %}
+- {{ x.valor }}
+{% endfor %}
+
+```mermaid
+{{ diagrama_despliegue }}
+```
+
+## 11. Observabilidad y continuidad
+- **RTO:** {{ v.get("rto", "—") }} · **RPO:** {{ v.get("rpo", "—") }}{% if "rto" in origen %} _({{ origen.rto }})_{% endif %}
+
+{% for x in reglas.listas.observabilidad %}
+- {{ x.valor }}
+{% endfor %}
+
+## 12. Preguntas abiertas para negocio
+| # | Pregunta | Estado | Respuesta |
+|---|---|---|---|
+{% for p in preguntas %}
+| {{ loop.index }} | {{ p.texto | celda }} | {{ p.estado }} | {{ (p.respuesta or "—") | celda }} |
+{% endfor %}
+{% if sin_cubrir %}
+
+**⚠️ Requerimientos sin cubrir tras la verificación:** {{ sin_cubrir | join(", ") }}
+{% endif %}
+
+## 13. Verificación anti-alucinación
+Cada afirmación del modelo se contrastó con el documento fuente. **Índice de confianza: {{ confianza }}/100.**
+
+{% if por_confirmar %}
+**Requerimientos sin respaldo en el documento (excluidos del diseño, confirmar con negocio):**
+{% for p in por_confirmar %}
+- {{ p }}
+{% endfor %}
+
+{% endif %}
+{% if alertas %}
+| Severidad | Tipo | Detalle | Resolución |
+|---|---|---|---|
+{% for a in alertas %}
+| {{ a.severidad }} | {{ a.tipo }} | {{ a.mensaje | celda }} | {{ (("✔ " ~ a.nota) if a.resuelta else "Pendiente") | celda }} |
+{% endfor %}
+{% else %}
+Sin alertas: todo lo generado está respaldado por el documento.
+{% endif %}
+
+## 14. Puertas de calidad
+| Puerta | Resultado | Detalle |
+|---|---|---|
+{% for p in puertas %}
+| {{ p.nombre }} | {{ "✔" if p.ok else "✘" }} | {{ p.detalle }} |
+{% endfor %}
+
+{% if historial %}
+## 15. Historial de cambios
+| Versión | Fecha | Autor | Acción |
+|---|---|---|---|
+{% for h in historial %}
+| {{ h.version }} | {{ h.fecha }} | {{ h.autor | celda }} | {{ h.accion | celda }} |
+{% endfor %}
+{% endif %}
+
+---
+## Anexo: trazabilidad de la generación
+Reglas aplicadas: {{ reglas.aplicadas | join(", ") }}
+
+| Tarea | Modelo | Intentos | Segundos | Estado |
+|---|---|---|---|---|
+{% for t in traza_llm %}
+| {{ t.tarea }} | {{ t.modelo }} | {{ t.intentos }} | {{ t.segundos }} | {{ t.estado }} |
+{% endfor %}
