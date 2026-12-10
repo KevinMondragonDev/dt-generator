@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DT Studio · Diseños Técnicos con IA local</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="barra">
+    <a class="marca" href="#/nuevo"><span class="logo">DT</span> Studio</a>
+    <span id="sistema" class="chip chip-suave">Conectando…</span>
+    <div class="barra-der">
+      <label class="usuario">Revisor <input id="autor" type="text" maxlength="80" placeholder="tu.nombre" autocomplete="username"></label>
+      <button id="btn-clave" class="btn btn-fantasma" type="button" title="Configurar API key">🔑</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="lateral" aria-label="Diseños técnicos">
+      <button id="btn-nuevo" class="btn btn-primario btn-bloque" type="button">＋ Nuevo DT</button>
+      <input id="filtro" class="filtro" type="search" placeholder="Buscar…" aria-label="Buscar DT">
+      <nav id="lista" class="lista"></nav>
+    </aside>
+    <main id="principal" class="principal" tabindex="-1"></main>
+  </div>
+
+  <dialog id="dlg-clave">
+    <form method="dialog" class="dialogo">
+      <h3>API key</h3>
+      <p class="tenue">Solo si el servidor la exige. Se guarda en esta pestaña.</p>
+      <input id="clave" type="password" autocomplete="off">
+      <menu><button class="btn" value="cancelar">Cancelar</button><button id="guardar-clave" class="btn btn-primario" value="ok">Guardar</button></menu>
+    </form>
+  </dialog>
+
+  <dialog id="dlg">
+    <form method="dialog" class="dialogo" id="dlg-form"></form>
+  </dialog>
+
+  <div id="avisos" class="avisos" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

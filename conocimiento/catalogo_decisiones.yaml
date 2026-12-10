@@ -1,0 +1,30 @@
+# Catálogo de decisiones de arquitectura.
+# El modelo NO diseña libremente: elige UNA opción por decisión, usando estos criterios.
+# Edita las opciones para que reflejen lo que tu empresa realmente permite.
+
+patron_arquitectura:
+  pregunta: ¿Qué patrón de arquitectura aplica a la solución?
+  opciones:
+    monolito_modular: Un solo dominio de negocio, un equipo, menos de 1000 usuarios concurrentes. Opción por defecto.
+    microservicios: Varios dominios de negocio independientes, necesidad de escalar partes por separado o varios equipos.
+    serverless: Carga esporádica o disparada por eventos, sin uso constante.
+
+estilo_integracion:
+  pregunta: ¿Cómo se integra con otros sistemas?
+  opciones:
+    rest_sincrono: Consultas que necesitan respuesta inmediata y pocas integraciones.
+    eventos_asincronos: Procesos largos, notificaciones o sistemas externos lentos o poco confiables.
+    hibrido: Hay consultas inmediatas Y procesos largos o notificaciones.
+
+base_datos:
+  pregunta: ¿Qué tipo de base de datos principal se usa?
+  opciones:
+    relacional_postgresql: Datos estructurados, transacciones, relaciones entre entidades. Opción por defecto.
+    documental_mongodb: Estructura muy variable entre registros, sin transacciones complejas.
+
+autenticacion:
+  pregunta: ¿Qué mecanismo de autenticación usan los usuarios?
+  opciones:
+    oidc_corporativo: Solo empleados internos (SSO corporativo).
+    ciam_clientes: Usuarios externos o clientes finales se registran e inician sesión.
+    mixto_ciam_y_corporativo: Hay clientes externos Y empleados internos (backoffice).

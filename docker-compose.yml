@@ -1,0 +1,136 @@
+# Pila completa local: API + Ollama (LLM y embeddings) + Qdrant (RAG).
+#
+#   docker compose up -d --build          # pila completa (1.ª vez descarga ~3.5 GB de modelos)
+#   docker compose --profile demo up -d api-demo   # solo la API con LLM simulado (sin modelos)
+#
+# Equipo AMD con 16 GB: Ollama en Docker corre en CPU. Para usar la iGPU AMD, ver README
+# (LM Studio en Windows) o el bloque ROCm comentado abajo (Linux).
+
+name: dt-generator
+
+x-api-comun: &api-comun
+  build: .
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 24h          # mantiene el modelo cargado entre DTs
+      OLLAMA_NUM_PARALLEL: "1"        # en CPU, una petición a la vez es más rápido
+      OLLAMA_MAX_LOADED_MODELS: "2"   # LLM + embeddings
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"       # solo localhost
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    deploy:
+      resources:
+        limits:
+          memory: 10g                 # deja RAM para el sistema en un equipo de 16 GB
+    # --- GPU AMD en Linux (ROCm): descomenta y cambia la imagen a ollama/ollama:rocm ---
+    # devices: ["/dev/kfd", "/dev/dri"]
+    # group_add: ["video"]
+
+  modelos:
+    # Descarga los modelos una sola vez (quedan en el volumen 'ollama') y termina.
+    image: ollama/ollama:latest
+    depends_on:
+      ollama: { condition: service_healthy }
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "ollama pull ${DTGEN_MODELO:-qwen3:4b} && ollama pull ${DTGEN_EMBEDDINGS_MODELO:-bge-m3}"]
+    restart: "no"
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    volumes:
+      - qdrant:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]   # la cola sobrevive reinicios
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  api:
+    # La API solo recibe, revisa y sirve: no genera. Escala aparte de los workers.
+    <<: *api-comun
+    depends_on:
+      redis: { condition: service_healthy }
+      qdrant: { condition: service_started }
+    environment: &entorno
+      DTGEN_LLM_BACKEND: ollama
+      DTGEN_LLM_URL: http://ollama:11434
+      DTGEN_MODELO_EXTRACCION: ${DTGEN_MODELO:-qwen3:4b}
+      DTGEN_MODELO_DECISION: ${DTGEN_MODELO:-qwen3:4b}
+      DTGEN_MODELO_REDACCION: ${DTGEN_MODELO:-qwen3:4b}
+      DTGEN_NUM_CTX: ${DTGEN_NUM_CTX:-6144}
+      DTGEN_NUM_GPU: ${DTGEN_NUM_GPU:-}
+      DTGEN_THINK: ${DTGEN_THINK:-false}
+      DTGEN_RECUPERADOR: qdrant
+      DTGEN_QDRANT_URL: http://qdrant:6333
+      DTGEN_EMBEDDINGS_URL: http://ollama:11434
+      DTGEN_EMBEDDINGS_MODELO: ${DTGEN_EMBEDDINGS_MODELO:-bge-m3}
+      DTGEN_COLA: redis
+      DTGEN_REDIS_URL: redis://redis:6379/0
+      DTGEN_API_KEY: ${DTGEN_API_KEY:-}
+      DTGEN_LOG_JSON: "true"
+    volumes:
+      - datos:/data
+      - ./conocimiento:/app/conocimiento:ro   # edita estándares/reglas sin reconstruir
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  worker:
+    # Genera los DTs. Escala con: docker compose up -d --scale worker=N
+    # (en CPU, N > 1 solo ayuda si Ollama tiene OLLAMA_NUM_PARALLEL > 1 o hay varios Ollama)
+    <<: *api-comun
+    command: ["python", "-m", "dtgen.adaptadores.entrada.worker"]
+    healthcheck: { disable: true }
+    stop_grace_period: 15m          # deja terminar el DT en curso antes de detenerse
+    depends_on:
+      modelos: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      qdrant: { condition: service_started }
+    environment: *entorno
+    volumes:
+      - datos:/data
+      - ./conocimiento:/app/conocimiento:ro
+    ports: []
+
+  api-demo:
+    <<: *api-comun
+    profiles: [demo]
+    environment:
+      DTGEN_LLM_BACKEND: simulado
+      DTGEN_RECUPERADOR: bm25
+      DTGEN_API_KEY: ${DTGEN_API_KEY:-}
+    volumes:
+      - datos-demo:/data
+    ports:
+      - "127.0.0.1:8001:8000"
+
+volumes:
+  ollama:
+  qdrant:
+  redis:
+  datos:
+  datos-demo:

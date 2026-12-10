@@ -1,0 +1,114 @@
+# Reglas determinísticas (policy-as-code). Aquí NO decide la IA.
+# Condiciones sobre el "contexto" (clasificado por el modelo) y las "decisiones".
+# Operadores: valor exacto, lista (cualquiera de), clave_min / clave_max (numéricos).
+# Acciones: "agregar" suma ítems a una lista; "fijar" establece un valor (la última regla gana).
+
+- nombre: Base obligatoria
+  si: {}
+  agregar:
+    seguridad:
+      - TLS 1.2+ en todo tráfico, interno y externo
+      - Secretos en gestor de secretos (Vault / Key Vault); prohibido en código o variables planas
+      - Análisis SAST, SCA de dependencias y escaneo de imágenes en el pipeline
+      - Principio de mínimo privilegio en cuentas de servicio y roles de base de datos
+    observabilidad:
+      - Logs estructurados JSON con correlation-id
+      - Métricas RED (rate, errors, duration) por servicio
+      - Trazas distribuidas OpenTelemetry
+    deploy:
+      - Infraestructura como código (Terraform) versionada
+      - Pipeline CI/CD con aprobación manual para producción
+  fijar:
+    estrategia_deploy: rolling_update
+    ambientes: [dev, qa, prod]
+    rto: 24h
+    rpo: 24h
+
+- nombre: Datos personales
+  si: {contiene_pii: true}
+  agregar:
+    seguridad:
+      - Cifrado en reposo AES-256 con llaves gestionadas (KMS)
+      - Enmascarado de PII en logs, trazas y ambientes no productivos
+      - Registro de auditoría de acceso a datos personales (quién, qué, cuándo)
+      - Política de retención y borrado de datos personales según ley aplicable
+
+- nombre: Datos financieros
+  si: {datos_financieros: true}
+  agregar:
+    seguridad:
+      - Tokenización de datos sensibles de pago; nunca almacenar CVV
+      - Segregación de red del componente que procesa datos financieros
+      - Firma e integridad de transacciones (idempotency-key + HMAC)
+
+- nombre: Expuesto a internet
+  si: {exposicion: internet}
+  agregar:
+    seguridad:
+      - WAF con reglas OWASP Top 10 delante de toda URL pública
+      - Rate limiting y protección anti-bots en endpoints públicos
+      - API Gateway como único punto de entrada; backends sin IP pública
+      - Cabeceras de seguridad (CSP, HSTS, X-Frame-Options)
+
+- nombre: Criticidad alta
+  si: {criticidad: alta}
+  fijar:
+    estrategia_deploy: blue_green
+    ambientes: [dev, qa, uat, prod]
+    rto: 1h
+    rpo: 15min
+  agregar:
+    plataforma:
+      - Despliegue multi-zona (mínimo 2 zonas de disponibilidad)
+      - Backups automáticos con prueba de restauración trimestral
+    observabilidad:
+      - Alertas on-call 24x7 sobre SLO de disponibilidad 99.9%
+
+- nombre: Criticidad media
+  si: {criticidad: media}
+  fijar:
+    estrategia_deploy: canary
+    ambientes: [dev, qa, uat, prod]
+    rto: 4h
+    rpo: 1h
+
+- nombre: Alta concurrencia
+  si: {usuarios_concurrentes_min: 1000}
+  agregar:
+    plataforma:
+      - Autoescalado horizontal por CPU y latencia
+      - Caché distribuida (Redis) para lecturas frecuentes
+
+- nombre: Plataforma para microservicios
+  si: {patron_arquitectura: microservicios}
+  fijar:
+    plataforma_base: Kubernetes administrado (AKS / EKS / GKE)
+  agregar:
+    plataforma:
+      - Service mesh con mTLS entre servicios
+      - Un repositorio y pipeline por servicio
+
+- nombre: Plataforma para monolito
+  si: {patron_arquitectura: monolito_modular}
+  fijar:
+    plataforma_base: PaaS de contenedores (App Service / Cloud Run / ECS Fargate)
+
+- nombre: Plataforma serverless
+  si: {patron_arquitectura: serverless}
+  fijar:
+    plataforma_base: Funciones administradas (Lambda / Azure Functions)
+
+- nombre: Asincronía
+  si: {estilo_integracion: [eventos_asincronos, hibrido]}
+  agregar:
+    plataforma:
+      - Broker de mensajes administrado (Kafka / Service Bus / SQS) con cola de mensajes fallidos (DLQ)
+    observabilidad:
+      - Métrica de antigüedad y profundidad de colas
+
+- nombre: Usuarios externos
+  si: {autenticacion: [ciam_clientes, mixto_ciam_y_corporativo]}
+  agregar:
+    seguridad:
+      - OIDC con PKCE para clientes; MFA obligatorio en operaciones sensibles
+      - Bloqueo progresivo ante intentos fallidos de inicio de sesión
